@@ -1,0 +1,70 @@
+{
+  "date": "2026-12-11",
+  "pipeline_success": true,
+  "steps": [
+    {
+      "step": "arxiv_fetch",
+      "timestamp_utc": "2026-12-11T02:06:44.264098",
+      "latency_s": 0.506,
+      "sla_threshold_s": 20.0,
+      "sla_ok": true,
+      "retries": 0,
+      "tokens_used": null,
+      "error": null
+    },
+    {
+      "step": "llm_ranking",
+      "timestamp_utc": "2026-12-11T02:06:44.770866",
+      "latency_s": 1.114,
+      "sla_threshold_s": 35.0,
+      "sla_ok": true,
+      "retries": 0,
+      "tokens_used": 3540,
+      "error": null
+    },
+    {
+      "step": "llm_distill",
+      "timestamp_utc": "2026-12-11T02:06:45.885125",
+      "latency_s": 0.67,
+      "sla_threshold_s": 25.0,
+      "sla_ok": true,
+      "retries": 0,
+      "tokens_used": 923,
+      "error": null
+    },
+    {
+      "step": "llm_distill",
+      "timestamp_utc": "2026-12-11T02:06:46.555074",
+      "latency_s": 0.695,
+      "sla_threshold_s": 25.0,
+      "sla_ok": true,
+      "retries": 0,
+      "tokens_used": 873,
+      "error": null
+    },
+    {
+      "step": "llm_distill",
+      "timestamp_utc": "2026-12-11T02:06:47.250083",
+      "latency_s": 1.277,
+      "sla_threshold_s": 25.0,
+      "sla_ok": true,
+      "retries": 0,
+      "tokens_used": 860,
+      "error": null
+    }
+  ],
+  "quality": {
+    "ranking_fallback": false,
+    "distill_failures": 0,
+    "papers_written": 3,
+    "degraded": false
+  },
+  "summary": {
+    "total_steps": 5,
+    "sla_breaches": 0,
+    "total_retries": 0,
+    "total_tokens": 6196,
+    "total_latency_s": 4.262,
+    "errors": []
+  }
+}

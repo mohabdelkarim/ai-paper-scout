@@ -13,15 +13,10 @@ what it publishes, and discloses every degraded run.
 The [website](https://mohabdelkarim.github.io/ai-paper-scout/) has a page per
 report, search, an RSS feed, and a sitemap. Older unranked reports are labelled.
 
-## Phase 3: Easy to fork and contribute to
+## Phase 3: Easy to fork and contribute to (done)
 
-- Treat empty optional settings as unset, so forks work with only `LLM_API_KEY`.
-- Remove the hard-coded repository URL and commit identity from the automation.
-- Make categories, paper count, and interests configurable.
-- Align the documented Python version with the pinned dependencies (3.10+), and test each supported version in CI.
-- Skip Slack failure alerts when no webhook is configured.
-- Add end-to-end pipeline tests with mocked arXiv and LLM responses.
-- Add `CONTRIBUTING.md`, issue templates, Dependabot, and a first tagged release.
+A fork needs only `LLM_API_KEY`. Categories, interests, and report size are
+settings, and CI tests Python 3.10, 3.12, and 3.14.
 
 ## Phase 4: Reach
 

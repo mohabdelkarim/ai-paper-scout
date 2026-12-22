@@ -10,7 +10,7 @@ A small, automated pipeline that scans a full week of **cs.AI** and **cs.LG** pa
 
 [![Weekly distillation](https://img.shields.io/github/actions/workflow/status/mohabdelkarim/ai-paper-scout/distill.yml?style=for-the-badge&label=weekly%20distillation&logo=githubactions&logoColor=white)](https://github.com/mohabdelkarim/ai-paper-scout/actions/workflows/distill.yml)
 [![Tests](https://img.shields.io/github/actions/workflow/status/mohabdelkarim/ai-paper-scout/test.yml?style=for-the-badge&label=tests&logo=githubactions&logoColor=white)](https://github.com/mohabdelkarim/ai-paper-scout/actions/workflows/test.yml)
-[![Python](https://img.shields.io/badge/python-3.9%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![arXiv](https://img.shields.io/badge/source-arXiv-B31B1B?style=for-the-badge&logo=arxiv&logoColor=white)](https://arxiv.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-16A34A?style=for-the-badge)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/mohabdelkarim/ai-paper-scout?style=for-the-badge)](https://github.com/mohabdelkarim/ai-paper-scout/stargazers)
@@ -115,7 +115,7 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-Requires **Python 3.9 or newer**.
+Requires **Python 3.10 or newer**.
 
 ### 2. Configure an LLM provider
 
@@ -221,6 +221,10 @@ The message includes the selected papers, their summaries, source links, pipelin
 | `LLM_API_KEY` | Yes |  | API key for the selected LLM provider |
 | `LLM_API_BASE` | No | `https://api.groq.com/openai/v1` | OpenAI-compatible API base URL |
 | `LLM_MODEL` | No | `qwen/qwen3.8-27b` | Model used for ranking and distillation |
+| `ARXIV_CATEGORIES` | No | `cs.AI,cs.LG` | arXiv categories to scan |
+| `INTERESTS` | No |  | Topics the ranking should favour, in plain words |
+| `PAPERS_PER_REPORT` | No | `3` | Papers in each report |
+| `LOOKBACK_DAYS` | No | `7` | Days to cover, plus a fixed 3-day overlap |
 | `LLM_RANK_MAX_TOKENS` | No | `800` | Output-token budget for ranking |
 | `LLM_DISTILL_MAX_TOKENS` | No | `800` | Output-token budget for each paper |
 | `TELEGRAM_BOT_TOKEN` | No |  | Telegram bot token |

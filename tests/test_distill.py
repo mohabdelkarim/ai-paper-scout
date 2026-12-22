@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 from datetime import date, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -48,7 +51,7 @@ def test_ranking_catalogue_stays_under_groq_tpm_budget() -> None:
         for i in range(60)
     ]
     catalogue = distill.build_paper_catalogue(papers)
-    prompt = distill.PAPER_RANKING_PROMPT.format(count=8, papers=catalogue)
+    prompt = distill.PAPER_RANKING_PROMPT.format(count=8, interests="", papers=catalogue)
     # rough token estimate: ~4 chars/token for English technical text
     estimated_tokens = len(prompt) // 4
     assert estimated_tokens < 7000, estimated_tokens
@@ -103,6 +106,31 @@ def test_retry_gives_up_when_the_wait_is_too_long(monkeypatch) -> None:
     monkeypatch.setattr(distill.time, "sleep", lambda _: pytest.fail("should not wait"))
     with pytest.raises(distill.LLMError, match="after 1 attempts"):
         distill._call_llm_with_retry([], 0.1, 100)
+
+
+def _import_with_env(**env) -> subprocess.CompletedProcess:
+    code = "import distill as d; print(d._chat_completions_url(), d.TOP_N, d.build_arxiv_query(d.date(2026, 1, 9)))"
+    return subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=Path(distill.__file__).parent,
+        env={**os.environ, **env},
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_empty_settings_fall_back_to_defaults() -> None:
+    """GitHub Actions passes unset secrets and variables as empty strings."""
+    out = _import_with_env(LLM_API_BASE="", LLM_MODEL="", PAPERS_PER_REPORT="", ARXIV_CATEGORIES="").stdout
+    assert out.startswith("https://api.groq.com/openai/v1/chat/completions 3 (cat:cs.AI OR cat:cs.LG)")
+
+
+def test_settings_can_be_customised_and_are_validated() -> None:
+    out = _import_with_env(PAPERS_PER_REPORT="5", ARXIV_CATEGORIES="cs.CV, cs.RO").stdout
+    assert " 5 (cat:cs.CV OR cat:cs.RO) AND" in out
+    bad = _import_with_env(PAPERS_PER_REPORT="many")
+    assert bad.returncode != 0
+    assert "PAPERS_PER_REPORT must be a whole number" in bad.stderr
 
 
 def test_chat_completions_url_joins_base() -> None:

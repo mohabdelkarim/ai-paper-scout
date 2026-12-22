@@ -8,13 +8,10 @@ weekly run working.
 The scout covers the full week, replaces papers in ranked order, explains only
 what it publishes, and discloses every degraded run.
 
-## Phase 2: A public site
+## Phase 2: A public site (done)
 
-- Publish the archive with GitHub Pages and point the repository homepage to it.
-- Give each report its own page with a title, description, and social preview.
-- Add an RSS feed and a sitemap.
-- Make the archive usable by keyboard and screen readers.
-- Label older reports that were produced without LLM ranking.
+The [website](https://mohabdelkarim.github.io/ai-paper-scout/) has a page per
+report, search, an RSS feed, and a sitemap. Older unranked reports are labelled.
 
 ## Phase 3: Easy to fork and contribute to
 

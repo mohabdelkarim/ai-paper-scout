@@ -68,7 +68,7 @@ Each selected paper is reduced to the questions that matter in practice:
 | `01` | Fetches the whole week of papers from arXiv and skips any it already covered |
 | `02` | Shortlists by Hugging Face community votes, released code, and peer review, then ranks with any OpenAI-compatible LLM |
 | `03` | Distills the top three into consistent Markdown reports |
-| `04` | Builds a searchable, themeable HTML archive |
+| `04` | Publishes a searchable [website](https://mohabdelkarim.github.io/ai-paper-scout/) with an [RSS feed](https://mohabdelkarim.github.io/ai-paper-scout/feed.xml) |
 | `05` | Sends optional digests and failure alerts through Telegram |
 | `06` | Records latency, token usage, retries, errors, and SLA breaches |
 
@@ -83,7 +83,7 @@ flowchart LR
     S -->|"60 papers"| B["LLM ranker"]
     B -->|"best 3"| C["distiller"]
     C -->|"TL;DR + innovation + impact"| D["Markdown report"]
-    D --> E["HTML archive"]
+    D --> E["Website + RSS"]
     D --> F["Telegram digest"]
 
     classDef source fill:#B31B1B,color:#fff,stroke:#B31B1B
@@ -143,13 +143,14 @@ python scripts/distill.py
 
 The pipeline fetches, shortlists, ranks, distills, and writes a dated report to `reports/`. It also saves a health snapshot for that run.
 
-### 4. Build the archive
+### 4. Build the site
 
 ```bash
-python scripts/report_archive.py
+python scripts/build_site.py
+python -m http.server -d site
 ```
 
-This creates `reports/archive.html`, a standalone searchable archive that can be opened locally or published as a static file.
+This writes a searchable archive, a page per report, an RSS feed, and a sitemap to `site/`, then serves them at `http://localhost:8000`.
 
 ## Example output
 
@@ -157,9 +158,8 @@ This creates `reports/archive.html`, a standalone searchable archive that can be
 reports/
 ├── 2026-06-20.md          # three selected and distilled papers
 ├── 2026-06-19.md
-├── health/
-│   └── 2026-06-20.json    # latency, tokens, retries, SLA, errors
-└── archive.html            # generated searchable archive
+└── health/
+    └── 2026-06-20.json    # latency, tokens, retries, SLA, errors
 ```
 
 A report follows the same useful shape every time:
@@ -186,7 +186,8 @@ The repository is ready for GitHub Actions:
 
 | Workflow | Schedule | Purpose |
 | --- | --- | --- |
-| `distill.yml` | Thursdays at `09:00 UTC` | Generate reports, rebuild the archive, and commit changes |
+| `distill.yml` | Thursdays at `09:00 UTC` | Generate the report and commit it |
+| `pages.yml` | After each report | Build and deploy the website |
 | `test.yml` | On push / pull request | Run unit tests for ranking, parsing, and archive safety |
 | `security.yml` | Mondays at `08:00 UTC` | Block on leaked secrets, scan vulnerabilities, notify via Telegram |
 
@@ -257,17 +258,17 @@ Each run writes `reports/health/YYYY-MM-DD.json` with:
 ai-paper-scout/
 ├── .github/workflows/
 │   ├── distill.yml          # scheduled research pipeline
+│   ├── pages.yml            # website deployment
 │   ├── test.yml             # unit tests
 │   └── security.yml         # secret + vulnerability scans
 ├── scripts/
 │   ├── distill.py           # fetch → shortlist → rank → distill → report → notify
-│   ├── report_archive.py    # Markdown reports → searchable HTML
+│   ├── build_site.py        # Markdown reports → website + RSS
 │   └── slack_notify.py      # optional Slack digests
 ├── tests/                   # unit tests (pytest)
 ├── reports/
 │   ├── YYYY-MM-DD.md        # generated paper briefings
-│   ├── health/              # generated pipeline metrics
-│   └── archive.html         # generated report browser
+│   └── health/              # generated pipeline metrics
 ├── .env.example             # configuration template
 ├── requirements.txt         # pinned runtime dependencies
 ├── requirements_dev.txt     # runtime + pytest
@@ -289,7 +290,7 @@ ai-paper-scout/
 
 Built for curious engineers who want to spend less time searching and more time building.
 
-[Explore the reports](reports/) · [HTML archive](reports/archive.html) · [View the workflow](.github/workflows/distill.yml) · [Open an issue](https://github.com/mohabdelkarim/ai-paper-scout/issues)
+[Explore the reports](reports/) · [Website](https://mohabdelkarim.github.io/ai-paper-scout/) · [View the workflow](.github/workflows/distill.yml) · [Open an issue](https://github.com/mohabdelkarim/ai-paper-scout/issues)
 
 **Discoverability:** GitHub topics include `ai`, `machine-learning`, `arxiv`, `llm`, `agents`, `python`, `github-actions`, and more. Star the repo if the weekly briefings are useful.
 

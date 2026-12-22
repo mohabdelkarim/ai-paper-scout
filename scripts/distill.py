@@ -1,18 +1,21 @@
 """AI Paper Scout distillation pipeline.
 
-Fetches recent arXiv papers, ranks them with an OpenAI-compatible LLM,
+Fetches the week's arXiv papers, narrows them to a shortlist with community
+and metadata signals, ranks the shortlist with an OpenAI-compatible LLM,
 distills the top results into Markdown, updates the README index, and
 optionally notifies via Telegram.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
+import math
 import os
 import re
 import time
 from contextlib import contextmanager
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
@@ -43,37 +46,57 @@ REPORTS_DIR = Path(__file__).parent.parent / "reports"
 HEALTH_DIR = REPORTS_DIR / "health"
 README_PATH = Path(__file__).parent.parent / "README.md"
 
-MAX_PAPERS = 60
+# arXiv announces papers one to three days after submission, so each run looks
+# back further than a week. Papers already covered by a report are skipped.
+LOOKBACK_DAYS = 7
+OVERLAP_DAYS = 3
+MAX_CANDIDATES = 6000
+SHORTLIST_SIZE = 60
 TOP_N = 3
-MAX_RETRIES = 3
+RANKED_COUNT = 8  # spare ranked papers replace any that cannot be distilled
+
+MAX_RETRIES = 5
 RETRY_DELAY = 2.0
-# Ranking prompt must stay under Groq free-tier TPM (~8000). Titles + short
-# abstracts only; authors are omitted from the ranking catalogue on purpose.
-RANK_ABSTRACT_LEN = 160
+MAX_RETRY_WAIT = 90.0
+# The ranking prompt must stay under Groq free-tier TPM (~8000), so the
+# catalogue holds titles and short abstracts only.
+RANK_ABSTRACT_LEN = 200
+RANK_MAX_TOKENS = int(os.getenv("LLM_RANK_MAX_TOKENS") or 800)
+DISTILL_MAX_TOKENS = int(os.getenv("LLM_DISTILL_MAX_TOKENS") or 800)
 DISTILL_PARSE_RETRIES = 1
+MAX_DISTILL_FAILURES = 8
+HF_DAILY_PAPERS_URL = "https://huggingface.co/api/daily_papers"
+
+MAX_INDEX_ENTRIES = 30
+INDEX_COLUMNS = 3
 
 GENERIC_TAGS = frozenset({"research", "ai", "ml", "machine-learning", "artificial-intelligence"})
 PLACEHOLDER_INNOVATION = "Technical details under review."
 PLACEHOLDER_IMPACT = "Potential impact on AI/ML field."
 
 SLA_THRESHOLDS = {
-    "arxiv_fetch": 20.0,
+    "arxiv_fetch": 60.0,
+    "community_signal": 30.0,
     "llm_ranking": 35.0,
     "llm_distill": 25.0,
 }
 
-PAPER_RANKING_PROMPT = """You are an AI research analyst. Given a list of recent arXiv papers in AI/ML, select the top 3 most important ones based on:
+PAPER_RANKING_PROMPT = """You are an AI research analyst. From the list of recent arXiv papers below, pick the {count} most important ones, best first, based on:
 1. Technical novelty
 2. Industry relevance
 3. Practical importance
 
 Return ONLY valid JSON in this exact format (no markdown, no explanation):
 {{
-  "ranked_indices": [0, 1, 2],
-  "reasoning": "Brief explanation of why these 3 papers were selected"
+  "ranking": [
+    {{"index": 12, "reason": "One short sentence on why this paper matters"}}
+  ]
 }}
 
-The ranked_indices must be distinct indices (0-based) from the paper list below.
+Rules:
+- Each index is the number in square brackets and appears once.
+- Never mention index numbers or other papers inside a reason.
+
 Paper list:
 {papers}"""
 
@@ -132,6 +155,27 @@ def track(name: str, metrics: list):
         logger.info(f"[{status}] {name} — {elapsed}s (threshold {entry['sla_threshold_s']}s)")
 
 
+def degraded_reasons(
+    *, ranking_fallback: bool, distill_failures: int, papers_written: int
+) -> list[str]:
+    """Explain, for readers, everything that lowered the quality of a run."""
+    reasons = []
+    if ranking_fallback:
+        reasons.append(
+            "LLM ranking was unavailable, so papers were chosen by community "
+            "votes and metadata instead."
+        )
+    if distill_failures:
+        noun = "paper" if distill_failures == 1 else "papers"
+        reasons.append(
+            f"{distill_failures} higher-placed {noun} could not be summarized "
+            "and the next in line took over."
+        )
+    if papers_written < TOP_N:
+        reasons.append(f"Only {papers_written} of {TOP_N} papers could be summarized.")
+    return reasons
+
+
 def build_health_payload(
     today: date,
     metrics: list,
@@ -140,9 +184,17 @@ def build_health_payload(
     ranking_fallback: bool = False,
     distill_failures: int = 0,
     papers_written: int = 0,
+    candidates: int = 0,
+    community_signal: bool = True,
 ) -> dict:
     """Build the health JSON payload for a pipeline run."""
-    degraded = bool(ranking_fallback or distill_failures > 0 or papers_written < TOP_N)
+    degraded = bool(
+        degraded_reasons(
+            ranking_fallback=ranking_fallback,
+            distill_failures=distill_failures,
+            papers_written=papers_written,
+        )
+    )
     return {
         "date": today.isoformat(),
         "pipeline_success": pipeline_ok,
@@ -151,6 +203,8 @@ def build_health_payload(
             "ranking_fallback": ranking_fallback,
             "distill_failures": distill_failures,
             "papers_written": papers_written,
+            "candidates": candidates,
+            "community_signal": community_signal,
             "degraded": degraded,
         },
         "summary": {
@@ -172,6 +226,8 @@ def save_health_metrics(
     ranking_fallback: bool = False,
     distill_failures: int = 0,
     papers_written: int = 0,
+    candidates: int = 0,
+    community_signal: bool = True,
 ) -> Path:
     """Persist health data to reports/health/YYYY-MM-DD.json."""
     HEALTH_DIR.mkdir(parents=True, exist_ok=True)
@@ -183,6 +239,8 @@ def save_health_metrics(
         ranking_fallback=ranking_fallback,
         distill_failures=distill_failures,
         papers_written=papers_written,
+        candidates=candidates,
+        community_signal=community_signal,
     )
     # Atomic replace avoids a late-failed process clobbering a successful run's file.
     tmp_path = path.with_suffix(".json.tmp")
@@ -231,14 +289,14 @@ def build_telegram_message(
     metrics: list,
     pipeline_ok: bool,
     *,
-    ranking_fallback: bool = False,
+    degraded: bool = False,
 ) -> str:
     breaches = [m for m in metrics if m.get("sla_ok") is False]
     total_tokens = sum(m.get("tokens_used") or 0 for m in metrics)
     total_latency = round(sum(m.get("latency_s") or 0 for m in metrics), 1)
     status_text = "Success" if pipeline_ok else "Failed"
-    if pipeline_ok and ranking_fallback:
-        status_text = "Degraded (ranking fallback)"
+    if pipeline_ok and degraded:
+        status_text = "Degraded"
 
     lines = [
         "AI Paper Scout",
@@ -285,30 +343,110 @@ def validate_env() -> None:
         )
 
 
-def fetch_papers(metrics: list) -> list[dict]:
-    logger.info("Fetching papers from arXiv (cs.AI OR cs.LG)...")
+def arxiv_id(url: str) -> str:
+    """Return the arXiv id without its version, e.g. 2612.27214."""
+    return re.sub(r"v\d+$", "", url.rstrip("/").split("/abs/")[-1])
+
+
+def load_reported_ids() -> set[str]:
+    """Collect arXiv ids that earlier reports already covered."""
+    ids: set[str] = set()
+    for path in REPORTS_DIR.glob("*.md"):
+        for url in re.findall(r"https?://arxiv\.org/abs/[^\s)\]]+", path.read_text(encoding="utf-8")):
+            ids.add(arxiv_id(url))
+    return ids
+
+
+def build_arxiv_query(today: date) -> str:
+    start = today - timedelta(days=LOOKBACK_DAYS + OVERLAP_DAYS)
+    return (
+        "(cat:cs.AI OR cat:cs.LG) AND "
+        f"submittedDate:[{start:%Y%m%d}0000 TO {today:%Y%m%d}2359]"
+    )
+
+
+def fetch_papers(metrics: list, today: date) -> list[dict]:
+    """Fetch every paper submitted in the lookback window."""
+    query = build_arxiv_query(today)
+    logger.info(f"Fetching papers from arXiv: {query}")
     papers: list[dict] = []
     with track("arxiv_fetch", metrics):
         search = arxiv.Search(
-            query="cat:cs.AI OR cat:cs.LG",
-            max_results=MAX_PAPERS,
+            query=query,
+            max_results=MAX_CANDIDATES,
             sort_by=arxiv.SortCriterion.SubmittedDate,
             sort_order=arxiv.SortOrder.Descending,
         )
-        client = arxiv.Client()
+        client = arxiv.Client(page_size=1000, delay_seconds=3.0, num_retries=4)
         for result in client.results(search):
-            abstract_clean = re.sub(r"\s+", " ", result.summary).strip()
             papers.append({
-                "title": result.title.strip(),
+                "title": _one_line(result.title),
                 "authors": ", ".join(a.name for a in result.authors),
-                "abstract": abstract_clean,
-                "url": result.entry_id,
+                "abstract": _one_line(result.summary),
+                "comment": _one_line(result.comment or ""),
+                "url": result.entry_id.replace("http://", "https://", 1),
                 "published": result.published.strftime("%Y-%m-%d"),
             })
         if not papers:
             raise RuntimeError("No papers fetched from arXiv. Check network connectivity.")
-        logger.info(f"Fetched {len(papers)} papers")
+    logger.info(f"Fetched {len(papers)} papers")
     return papers
+
+
+def fetch_community_votes(metrics: list, today: date) -> dict[str, int]:
+    """Return Hugging Face Daily Papers upvotes by arXiv id. Empty if unavailable."""
+    votes: dict[str, int] = {}
+    with track("community_signal", metrics) as entry:
+        try:
+            with httpx.Client(timeout=15.0) as client:
+                for offset in range(LOOKBACK_DAYS + OVERLAP_DAYS + 1):
+                    day = today - timedelta(days=offset)
+                    resp = client.get(
+                        HF_DAILY_PAPERS_URL,
+                        params={"date": day.isoformat(), "limit": 100},
+                    )
+                    # Days without a published list answer with a 4xx.
+                    if 400 <= resp.status_code < 500 and resp.status_code != 429:
+                        continue
+                    resp.raise_for_status()
+                    for item in resp.json():
+                        paper = item.get("paper") or {}
+                        if paper.get("id"):
+                            votes[paper["id"]] = int(paper.get("upvotes") or 0)
+        except (httpx.HTTPError, ValueError, TypeError, AttributeError) as e:
+            logger.warning(f"Community votes incomplete: {e}")
+            entry["signal_error"] = str(e)[:200]
+    logger.info(f"Community votes found for {len(votes)} papers")
+    return votes
+
+
+def score_paper(paper: dict, votes: dict[str, int]) -> float:
+    """Cheap pre-ranking score: community votes, released code, peer review."""
+    text = f"{paper['abstract']} {paper.get('comment', '')}".lower()
+    score = 2.0 * math.log2(1 + votes.get(arxiv_id(paper["url"]), 0))
+    if re.search(r"github\.com|huggingface\.co|open-?sourc|code is available", text):
+        score += 2.0
+    if re.search(r"\baccepted\b|\bto appear\b|camera[- ]ready", text):
+        score += 2.0
+    return score
+
+
+def shortlist_papers(
+    papers: list[dict], votes: dict[str, int], reported_ids: set[str]
+) -> list[dict]:
+    """Reduce the week's papers to the few the LLM can compare in one prompt."""
+    fresh = [p for p in papers if arxiv_id(p["url"]) not in reported_ids]
+
+    def sort_key(paper: dict) -> tuple[float, str]:
+        # A hash breaks ties, so equal scores favour no particular day.
+        digest = hashlib.sha256(arxiv_id(paper["url"]).encode()).hexdigest()
+        return (-score_paper(paper, votes), digest)
+
+    return sorted(fresh, key=sort_key)[:SHORTLIST_SIZE]
+
+
+def _one_line(value: Any) -> str:
+    return re.sub(r"\s+", " ", str(value or "")).strip()
 
 
 def build_paper_catalogue(papers: list[dict]) -> str:
@@ -377,35 +515,52 @@ def is_usable_distillation(data: dict) -> bool:
     return True
 
 
-def _is_retryable_api_error(exc: BaseException) -> bool:
-    """Return False for permanent payload / auth failures that retries cannot fix."""
-    msg = str(exc).lower()
-    non_retryable_markers = (
-        "413",
-        "request too large",
-        "reduce your message size",
-        "payload too large",
-        "context_length_exceeded",
-        "maximum context length",
-        "invalid_api_key",
-        "incorrect api key",
-        "model_not_found",
-        "does not exist or you do not have access",
-        "has been decommissioned",
-        "401",
-        "403",
-        "404",
+class LLMError(RuntimeError):
+    """An LLM request failure, with the HTTP status when there was a response."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status: Optional[int] = None,
+        retry_after: Optional[float] = None,
+    ) -> None:
+        super().__init__(message)
+        self.status = status
+        self.retry_after = retry_after
+
+
+def _output_token_limit(exc: LLMError) -> Optional[int]:
+    """Return the provider's output-token limit when max_tokens exceeded it."""
+    msg = str(exc)
+    if exc.status not in (400, 413, 429) or "request too large" not in msg.lower():
+        return None
+    match = re.search(r"output tokens per minute.*?Limit (\d+)", msg, re.IGNORECASE)
+    return int(match.group(1)) if match else None
+
+
+def _is_retryable_api_error(exc: LLMError) -> bool:
+    """Decide from the HTTP status; the message only flags oversized requests."""
+    if exc.status is None:  # transport error or unusable response body
+        return True
+    if exc.status == 429:
+        return "request too large" not in str(exc).lower()
+    return exc.status in (408, 409) or exc.status >= 500
+
+
+def _retry_wait_seconds(exc: LLMError, attempt: int) -> float:
+    """Prefer the provider's own wait time over blind exponential backoff."""
+    match = re.search(
+        r"try again in (?:(\d+)h)?(?:(\d+)m(?!s))?(?:(\d+(?:\.\d+)?)(ms|s))?",
+        str(exc),
+        re.IGNORECASE,
     )
-    if any(marker in msg for marker in non_retryable_markers):
-        return False
-    return True
-
-
-def _retry_wait_seconds(exc: BaseException, attempt: int) -> float:
-    """Prefer provider 'try again in Xs' hints over blind exponential backoff."""
-    match = re.search(r"try again in ([0-9]+(?:\.[0-9]+)?)s", str(exc), re.IGNORECASE)
-    if match:
-        return float(match.group(1)) + 0.75
+    if match and any(match.groups()):
+        hours, minutes, amount, unit = match.groups()
+        seconds = float(amount or 0) / (1000 if (unit or "").lower() == "ms" else 1)
+        return int(hours or 0) * 3600 + int(minutes or 0) * 60 + seconds + 0.75
+    if getattr(exc, "retry_after", None) is not None:
+        return exc.retry_after + 0.75
     return RETRY_DELAY * (2 ** attempt)
 
 
@@ -437,17 +592,25 @@ def _call_llm_once(
             timeout=90.0,
         )
     except httpx.HTTPError as e:
-        raise RuntimeError(f"LLM transport error: {e}") from e
+        raise LLMError(f"LLM transport error: {e}") from e
 
     body_text = resp.text
     if resp.status_code >= 400:
         # Keep provider message, never echo Authorization header.
-        raise RuntimeError(f"LLM API HTTP {resp.status_code}: {body_text[:500]}")
+        try:
+            retry_after = float(resp.headers.get("retry-after", ""))
+        except ValueError:
+            retry_after = None
+        raise LLMError(
+            f"LLM API HTTP {resp.status_code}: {body_text[:500]}",
+            status=resp.status_code,
+            retry_after=retry_after,
+        )
 
     try:
         data = resp.json()
     except json.JSONDecodeError as e:
-        raise RuntimeError("LLM API returned non-JSON response") from e
+        raise LLMError("LLM API returned non-JSON response") from e
 
     try:
         choice = data["choices"][0]
@@ -455,12 +618,12 @@ def _call_llm_once(
         content = message.get("content")
         finish_reason = choice.get("finish_reason")
     except (KeyError, IndexError, TypeError) as e:
-        raise RuntimeError(f"LLM API response missing content: {str(data)[:300]}") from e
+        raise LLMError(f"LLM API response missing content: {str(data)[:300]}") from e
 
     if not content or not str(content).strip():
         # Reasoning models (e.g. gpt-oss) may spend the whole budget on hidden
         # reasoning and return empty content with finish_reason=length.
-        raise RuntimeError(
+        raise LLMError(
             f"LLM returned empty content (finish_reason={finish_reason})"
         )
 
@@ -480,71 +643,75 @@ def _call_llm_with_retry(
     max_tokens: int,
     metric_entry: Optional[dict] = None,
 ) -> str:
-    """Call the LLM with exponential-backoff retry for transient failures only."""
-    last_error: Optional[BaseException] = None
-    total_retries = 0
-    current_max_tokens = max_tokens
+    """Call the LLM, retrying transient failures and shrinking oversized requests."""
+    metric = metric_entry if metric_entry is not None else {}
+    ceiling: Optional[int] = None
     for attempt in range(MAX_RETRIES):
         try:
-            content, tokens = _call_llm_once(
-                messages, temperature, current_max_tokens
-            )
-            if metric_entry is not None:
-                if tokens is not None:
-                    metric_entry["tokens_used"] = tokens
-                metric_entry["retries"] = total_retries
+            content, tokens = _call_llm_once(messages, temperature, max_tokens)
+            if tokens is not None:
+                metric["tokens_used"] = (metric.get("tokens_used") or 0) + tokens
             return content
-        except RuntimeError as e:
-            last_error = e
-            if not _is_retryable_api_error(e):
-                if metric_entry is not None:
-                    metric_entry["retries"] = total_retries
-                raise RuntimeError(f"LLM API call failed (non-retryable): {e}") from e
-            # Give reasoning models more room on empty-content/length failures.
-            if "empty content" in str(e).lower():
-                current_max_tokens = max(current_max_tokens * 2, max_tokens * 2)
-            total_retries += 1
-            if attempt < MAX_RETRIES - 1:
-                wait = _retry_wait_seconds(e, attempt)
-                logger.warning(
-                    f"API error (attempt {attempt + 1}/{MAX_RETRIES}): {e}. "
-                    f"Retrying in {wait:.1f}s..."
-                )
-                time.sleep(wait)
-    if metric_entry is not None:
-        metric_entry["retries"] = total_retries
-    raise RuntimeError(f"LLM API call failed after {MAX_RETRIES} attempts: {last_error}")
+        except LLMError as e:
+            limit = _output_token_limit(e)
+            too_big = limit is not None and int(limit * 0.9) < max_tokens
+            if not too_big and not _is_retryable_api_error(e):
+                raise LLMError(
+                    f"LLM API call failed (non-retryable): {e}", status=e.status
+                ) from e
+            wait = 0.0 if too_big else _retry_wait_seconds(e, attempt)
+            if attempt == MAX_RETRIES - 1 or wait > MAX_RETRY_WAIT:
+                raise LLMError(
+                    f"LLM API call failed after {attempt + 1} attempts: {e}",
+                    status=e.status,
+                ) from e
+            if too_big:
+                ceiling = max_tokens = int(limit * 0.9)
+            elif "empty content" in str(e).lower():
+                # Give reasoning models more room, within the provider's limit.
+                max_tokens = min(max_tokens * 2, ceiling or max_tokens * 2)
+            metric["retries"] = metric.get("retries", 0) + 1
+            logger.warning(
+                f"API error (attempt {attempt + 1}/{MAX_RETRIES}): {e}. "
+                f"Retrying in {wait:.1f}s with max_tokens={max_tokens}..."
+            )
+            time.sleep(wait)
+    raise AssertionError("unreachable")
 
 
-def _coerce_ranked_indices(indices_raw: Any, paper_count: int) -> list[int]:
-    if not isinstance(indices_raw, list) or not indices_raw:
+def _coerce_ranking(raw: Any, paper_count: int) -> list[tuple[int, str]]:
+    """Validate the LLM ranking into unique (index, reason) pairs."""
+    if not isinstance(raw, list):
         return []
     seen: set[int] = set()
-    indices: list[int] = []
-    for i in indices_raw:
+    ranking: list[tuple[int, str]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            item = {"index": item}
         try:
-            idx = int(i)
+            idx = int(item.get("index"))
         except (TypeError, ValueError):
             continue
         if 0 <= idx < paper_count and idx not in seen:
             seen.add(idx)
-            indices.append(idx)
-        if len(indices) >= TOP_N:
-            break
-    return indices
+            ranking.append((idx, _one_line(item.get("reason"))))
+    return ranking
 
 
-def select_top_papers(
-    papers: list[dict], metrics: list
-) -> tuple[list[int], str, bool]:
-    """Return (indices, reasoning, ranking_fallback)."""
-    catalogue = build_paper_catalogue(papers)
-    prompt = PAPER_RANKING_PROMPT.format(papers=catalogue)
+def rank_papers(papers: list[dict], metrics: list) -> tuple[list[dict], bool]:
+    """Return the shortlist in ranked order and whether ranking fell back.
+
+    Papers the LLM ranked carry a "reason". The rest follow in shortlist order.
+    """
+    prompt = PAPER_RANKING_PROMPT.format(
+        count=min(RANKED_COUNT, len(papers)), papers=build_paper_catalogue(papers)
+    )
     logger.info(
         "Requesting paper ranking from LLM "
         f"(catalogue ~{len(prompt) // 4} estimated tokens)..."
     )
 
+    ranking: list[tuple[int, str]] = []
     with track("llm_ranking", metrics) as entry:
         try:
             content = _call_llm_with_retry(
@@ -553,56 +720,29 @@ def select_top_papers(
                     {"role": "user", "content": prompt},
                 ],
                 temperature=0.3,
-                max_tokens=900,
+                max_tokens=RANK_MAX_TOKENS,
                 metric_entry=entry,
             )
-        except RuntimeError as e:
+            data = _parse_json_safely(content) or {}
+            ranking = _coerce_ranking(data.get("ranking"), len(papers))
+            if not ranking:
+                logger.warning("LLM ranking had no valid entries. Falling back.")
+        except LLMError as e:
             msg = str(e).lower()
-            if "model_not_found" in msg or "does not exist or you do not have access" in msg or "decommissioned" in msg:
+            if e.status == 404 or "model_not_found" in msg or "decommissioned" in msg:
                 raise RuntimeError(
                     f"LLM model is unavailable ({LLM_MODEL}). "
-                    "Set LLM_MODEL in .env to a model your provider supports "
-                    "(for Groq, try openai/gpt-oss-20b)."
+                    "Set LLM_MODEL to a model your provider supports."
                 ) from e
-            logger.warning(f"LLM ranking failed: {e}. Falling back to first {TOP_N} papers.")
+            logger.warning(f"LLM ranking failed: {e}. Falling back to the shortlist order.")
+        if not ranking:
             entry["ranking_fallback"] = True
-            return (
-                list(range(min(TOP_N, len(papers)))),
-                "Fallback: ranking failed.",
-                True,
-            )
 
-    data = _parse_json_safely(content)
-    if not data:
-        logger.warning("Failed to parse LLM ranking JSON. Falling back.")
-        entry = metrics[-1]
-        entry["ranking_fallback"] = True
-        return (
-            list(range(min(TOP_N, len(papers)))),
-            "Fallback: JSON parse failed.",
-            True,
-        )
-
-    indices = _coerce_ranked_indices(data.get("ranked_indices", []), len(papers))
-    if not indices:
-        entry = metrics[-1]
-        entry["ranking_fallback"] = True
-        return (
-            list(range(min(TOP_N, len(papers)))),
-            "Fallback: no valid indices.",
-            True,
-        )
-
-    # Pad with newest remaining papers if the model returned fewer than TOP_N.
-    if len(indices) < TOP_N:
-        for i in range(len(papers)):
-            if i not in indices:
-                indices.append(i)
-            if len(indices) >= TOP_N:
-                break
-
-    logger.info(f"Selected paper indices: {indices}")
-    return indices, data.get("reasoning", "No reasoning provided."), False
+    ranked = [{**papers[idx], "reason": reason} for idx, reason in ranking]
+    chosen = {idx for idx, _ in ranking}
+    ranked += [p for i, p in enumerate(papers) if i not in chosen]
+    logger.info(f"Ranked {len(ranking)} papers")
+    return ranked, not ranking
 
 
 def distil_paper(paper: dict, metrics: list) -> Optional[dict]:
@@ -625,7 +765,7 @@ def distil_paper(paper: dict, metrics: list) -> Optional[dict]:
                         {"role": "user", "content": prompt},
                     ],
                     temperature=0.5 if attempt == 0 else 0.2,
-                    max_tokens=1400,
+                    max_tokens=DISTILL_MAX_TOKENS,
                     metric_entry=entry,
                 )
             except RuntimeError as e:
@@ -646,9 +786,9 @@ def distil_paper(paper: dict, metrics: list) -> Optional[dict]:
             if not isinstance(tags, list):
                 tags = []
             candidate = {
-                "tldr": str(data.get("tldr", "")).strip(),
-                "key_innovation": str(data.get("key_innovation", "")).strip(),
-                "why_it_matters": str(data.get("why_it_matters", "")).strip(),
+                "tldr": _one_line(data.get("tldr")),
+                "key_innovation": _one_line(data.get("key_innovation")),
+                "why_it_matters": _one_line(data.get("why_it_matters")),
                 "tags": _normalise_tags(tags),
             }
             if is_usable_distillation(candidate):
@@ -667,62 +807,52 @@ def distil_paper(paper: dict, metrics: list) -> Optional[dict]:
 
 
 def collect_distilled_papers(
-    papers: list[dict],
-    ranked_indices: list[int],
-    metrics: list,
+    ranked_papers: list[dict], metrics: list
 ) -> tuple[list[dict], int]:
-    """Walk ranked then remaining papers until TOP_N usable distillations exist."""
-    ordered: list[int] = []
-    seen: set[int] = set()
-    for idx in list(ranked_indices) + list(range(len(papers))):
-        if idx not in seen and 0 <= idx < len(papers):
-            seen.add(idx)
-            ordered.append(idx)
-
+    """Distill papers in ranked order until TOP_N are usable."""
     distilled: list[dict] = []
     failures = 0
-    for idx in ordered:
-        if len(distilled) >= TOP_N:
+    for paper in ranked_papers[:SHORTLIST_SIZE]:
+        if len(distilled) >= TOP_N or failures >= MAX_DISTILL_FAILURES:
             break
-        paper = papers[idx]
         dist = distil_paper(paper, metrics)
         if dist is None:
             failures += 1
             continue
-        dist["title"] = paper["title"]
-        dist["authors"] = paper["authors"]
-        dist["url"] = paper["url"]
-        dist["published"] = paper.get("published", "")
-        distilled.append(dist)
-
+        distilled.append({**paper, **dist})
     return distilled, failures
 
 
-def format_selection_rationale(selection_reasoning: str, *, ranking_fallback: bool) -> str:
-    if not ranking_fallback:
-        return selection_reasoning.strip()
-    return (
-        "**Degraded run:** LLM ranking was unavailable, so this report uses the "
-        "newest arXiv submissions rather than a curated ranking.\n\n"
-        f"{selection_reasoning.strip()}"
-    )
+def format_selection_rationale(distilled_papers: list[dict], notes: list[str]) -> str:
+    """Describe only the published papers, with a notice for degraded runs."""
+    blocks = []
+    if notes:
+        blocks.append(f"**Degraded run:** {' '.join(notes)}")
+    reasons = [
+        f"- **{p['title']}**: {p['reason']}" for p in distilled_papers if p.get("reason")
+    ]
+    if reasons:
+        blocks.append("\n".join(reasons))
+    return "\n\n".join(blocks) or "The ranking gave no reasons for this selection."
 
 
 def write_report(
     today: date,
     distilled_papers: list[dict],
-    selection_reasoning: str,
     *,
-    ranking_fallback: bool = False,
+    notes: list[str],
+    candidates: int,
 ) -> Path:
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
     report_path = REPORTS_DIR / f"{today.isoformat()}.md"
     logger.info(f"Writing report to {report_path}")
-    rationale = format_selection_rationale(
-        selection_reasoning, ranking_fallback=ranking_fallback
-    )
+    rationale = format_selection_rationale(distilled_papers, notes)
+    start = today - timedelta(days=LOOKBACK_DAYS + OVERLAP_DAYS)
     with open(report_path, "w", encoding="utf-8") as f:
         f.write(f"# AI Paper Scout Report — {today.isoformat()}\n\n")
+        f.write(
+            f"**Coverage:** {candidates:,} papers submitted since {start.isoformat()}\n\n"
+        )
         f.write("## Selection Rationale\n\n")
         f.write(f"{rationale}\n\n")
         f.write("---\n\n")
@@ -758,6 +888,21 @@ def _extract_report_tags(report_path: Path) -> list[str]:
     return tags
 
 
+def render_report_index(entries: list[tuple[str, str]]) -> str:
+    """Render (label, path) links as a table, newest first, reading left to right."""
+    # Paths end in YYYY-MM-DD.md, so sorting by path sorts by date.
+    unique = {path: label for label, path in entries}
+    cells = [
+        f"[{unique[path]}]({path})" for path in sorted(unique, reverse=True)[:MAX_INDEX_ENTRIES]
+    ]
+    columns = min(len(cells), INDEX_COLUMNS)
+    rows = ["|" + " |" * columns, "|" + "---|" * columns]
+    for i in range(0, len(cells), columns):
+        row = cells[i:i + columns]
+        rows.append("|" + "|".join(row + [" "] * (columns - len(row))) + "|")
+    return "\n".join(rows) + "\n"
+
+
 def update_readme_index(today: date, report_path: Path) -> bool:
     if not README_PATH.exists():
         logger.warning(f"{README_PATH} not found, skipping README index update")
@@ -787,27 +932,7 @@ def update_readme_index(today: date, report_path: Path) -> bool:
     first_tag = pick_readme_theme_tag(tags)
     date_label = today.strftime("%b %d")
     label = f"{date_label} · {first_tag}"
-    new_link = f"[{label}]({report_rel})"
-
-    all_entries = [new_link] + [f"[{lbl}]({pth})" for lbl, pth in existing_links]
-    max_total = 30
-    per_column = 10
-    max_columns = 3
-    all_entries = all_entries[:max_total]
-
-    num_columns = min((len(all_entries) + per_column - 1) // per_column, max_columns)
-
-    header = "|" + "|".join([" "] * num_columns) + "|"
-    separator = "|" + "|".join(["---"] * num_columns) + "|"
-    rows = [header, separator]
-    for row_idx in range(per_column):
-        cells = []
-        for col_idx in range(num_columns):
-            idx = col_idx * per_column + row_idx
-            cells.append(all_entries[idx] if idx < len(all_entries) else " ")
-        rows.append("|" + "|".join(cells) + "|")
-
-    new_index = "\n".join(rows) + "\n"
+    new_index = render_report_index(existing_links + [(label, report_rel)])
     new_content = parts[0] + marker + "\n" + new_index + marker + parts[2]
     README_PATH.write_text(new_content, encoding="utf-8")
     logger.info("README index updated")
@@ -817,57 +942,47 @@ def update_readme_index(today: date, report_path: Path) -> bool:
 def main() -> Optional[Path]:
     validate_env()
     metrics: list = []
-    pipeline_ok = False
-    distilled: list = []
-    ranking_fallback = False
-    distill_failures = 0
+    distilled: list[dict] = []
+    quality: dict[str, Any] = {}
 
-    today = date.today()
+    today = datetime.now(timezone.utc).date()
     report_path = REPORTS_DIR / f"{today.isoformat()}.md"
     if report_path.exists():
         logger.info(f"Report for {today.isoformat()} already exists. Skipping.")
         return None
 
     try:
-        papers = fetch_papers(metrics)
-        ranked_indices, reasoning, ranking_fallback = select_top_papers(
-            papers, metrics
-        )
-        distilled, distill_failures = collect_distilled_papers(
-            papers, ranked_indices, metrics
-        )
+        papers = fetch_papers(metrics, today)
+        quality["candidates"] = len(papers)
+        votes = fetch_community_votes(metrics, today)
+        quality["community_signal"] = bool(votes)
+        shortlist = shortlist_papers(papers, votes, load_reported_ids())
+        if not shortlist:
+            raise RuntimeError("Every fetched paper is already covered by a report.")
+
+        ranked, quality["ranking_fallback"] = rank_papers(shortlist, metrics)
+        distilled, quality["distill_failures"] = collect_distilled_papers(ranked, metrics)
+        quality["papers_written"] = len(distilled)
         if not distilled:
             raise RuntimeError(
                 "No usable paper distillations produced. Refusing to write an empty/placeholder report."
             )
-        if len(distilled) < TOP_N:
-            logger.warning(
-                f"Only {len(distilled)}/{TOP_N} usable distillations; writing partial report."
-            )
 
-        report_path = write_report(
-            today,
-            distilled,
-            reasoning,
-            ranking_fallback=ranking_fallback,
+        notes = degraded_reasons(
+            ranking_fallback=quality["ranking_fallback"],
+            distill_failures=quality["distill_failures"],
+            papers_written=len(distilled),
         )
+        for note in notes:
+            logger.warning(note)
+
+        write_report(today, distilled, notes=notes, candidates=len(papers))
         logger.info(f"Report written to: {report_path}")
-
-        if update_readme_index(today, report_path):
-            logger.info("README index updated successfully")
-
-        pipeline_ok = True
+        update_readme_index(today, report_path)
 
     except Exception as exc:
         logger.error(f"Pipeline failed: {exc}")
-        save_health_metrics(
-            today,
-            metrics,
-            pipeline_ok=False,
-            ranking_fallback=ranking_fallback,
-            distill_failures=distill_failures,
-            papers_written=len(distilled),
-        )
+        save_health_metrics(today, metrics, pipeline_ok=False, **quality)
         send_telegram(
             f"AI Paper Scout\n"
             f"Date: {today.isoformat()} | Status: Failed\n\n"
@@ -877,22 +992,9 @@ def main() -> Optional[Path]:
         )
         raise
 
-    save_health_metrics(
-        today,
-        metrics,
-        pipeline_ok=True,
-        ranking_fallback=ranking_fallback,
-        distill_failures=distill_failures,
-        papers_written=len(distilled),
-    )
+    save_health_metrics(today, metrics, pipeline_ok=True, **quality)
     send_telegram(
-        build_telegram_message(
-            today,
-            distilled,
-            metrics,
-            pipeline_ok,
-            ranking_fallback=ranking_fallback,
-        )
+        build_telegram_message(today, distilled, metrics, True, degraded=bool(notes))
     )
     return report_path
 

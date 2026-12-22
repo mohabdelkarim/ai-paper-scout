@@ -1,32 +1,17 @@
-<div align="center">
-
 # AI Paper Scout
 
-### Research signal, without the research overload.
+[![Scout](https://img.shields.io/github/actions/workflow/status/mohabdelkarim/ai-paper-scout/distill.yml?label=weekly%20scout)](https://github.com/mohabdelkarim/ai-paper-scout/actions/workflows/distill.yml)
+[![Tests](https://img.shields.io/github/actions/workflow/status/mohabdelkarim/ai-paper-scout/test.yml?label=tests)](https://github.com/mohabdelkarim/ai-paper-scout/actions/workflows/test.yml)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-16A34A)](LICENSE)
 
-A small, automated pipeline that scans a full week of **cs.AI** and **cs.LG** papers on arXiv, uses an OpenAI-compatible LLM to select the three most useful papers, and turns them into practical Markdown briefings.
+Three AI papers worth reading, every week. AI Paper Scout goes through every new `cs.AI` and `cs.LG` paper on arXiv, usually 2,000 to 3,500, picks three with the help of an LLM, and explains what is new and why it matters.
 
-<br />
+**[Read the reports](https://mohabdelkarim.github.io/ai-paper-scout/)** · **[Subscribe by RSS](https://mohabdelkarim.github.io/ai-paper-scout/feed.xml)** · **[Run your own](#run-your-own)**
 
-[![Weekly distillation](https://img.shields.io/github/actions/workflow/status/mohabdelkarim/ai-paper-scout/distill.yml?style=for-the-badge&label=weekly%20distillation&logo=githubactions&logoColor=white)](https://github.com/mohabdelkarim/ai-paper-scout/actions/workflows/distill.yml)
-[![Tests](https://img.shields.io/github/actions/workflow/status/mohabdelkarim/ai-paper-scout/test.yml?style=for-the-badge&label=tests&logo=githubactions&logoColor=white)](https://github.com/mohabdelkarim/ai-paper-scout/actions/workflows/test.yml)
-[![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
-[![arXiv](https://img.shields.io/badge/source-arXiv-B31B1B?style=for-the-badge&logo=arxiv&logoColor=white)](https://arxiv.org/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-16A34A?style=for-the-badge)](LICENSE)
-[![Stars](https://img.shields.io/github/stars/mohabdelkarim/ai-paper-scout?style=for-the-badge)](https://github.com/mohabdelkarim/ai-paper-scout/stargazers)
-[![Topics](https://img.shields.io/badge/topics-ai%20%7C%20arxiv%20%7C%20llm-111827?style=for-the-badge)](https://github.com/mohabdelkarim/ai-paper-scout/topics)
+[![The AI Paper Scout website, listing each weekly report with its three papers](assets/screenshot.png)](https://mohabdelkarim.github.io/ai-paper-scout/)
 
-<br />
-
-> **A week of arXiv in. 3 papers out.**
->
-> Get the important ideas, the novelty behind them, and the practical reason to care, without opening dozens of tabs.
-
-</div>
-
-## Report archive
-
-The latest generated reports are listed below. This section is maintained automatically by `scripts/distill.py`.
+## Reports
 
 <!-- REPORT_INDEX -->
 | | | |
@@ -42,179 +27,63 @@ The latest generated reports are listed below. This section is maintained automa
 |[Jun 07 · Code Language Models](reports/2026-06-07.md)|[May 31 · Large Language Models](reports/2026-05-31.md)|[May 30 · Robotics](reports/2026-05-30.md)|
 <!-- REPORT_INDEX -->
 
-## Why this exists
-
-AI research moves faster than most people can read. Paper Scout turns that stream into a compact weekly signal:
-
-| Input | Reasoning | Output |
-| --- | --- | --- |
-| Every `cs.AI` and `cs.LG` paper of the week, usually 2,000 to 3,500 | Shortlist of 60, LLM ranking, then structured distillation | Three readable reports with direct arXiv links |
-
-Each selected paper is reduced to the questions that matter in practice:
-
-<ol>
-  <li><strong>TL;DR</strong>: what the paper does</li>
-  <li><strong>Key innovation</strong>: what is genuinely new</li>
-  <li><strong>Why it matters</strong>: what the idea could enable</li>
-  <li><strong>Tags and source</strong>: how to find and explore it later</li>
-</ol>
-
-## What you get
-
-<div align="center">
-
-| Signal | What Paper Scout does for you |
-| :---: | --- |
-| `01` | Fetches the whole week of papers from arXiv and skips any it already covered |
-| `02` | Shortlists by Hugging Face community votes, released code, and peer review, then ranks with any OpenAI-compatible LLM |
-| `03` | Distills the top three into consistent Markdown reports |
-| `04` | Publishes a searchable [website](https://mohabdelkarim.github.io/ai-paper-scout/) with an [RSS feed](https://mohabdelkarim.github.io/ai-paper-scout/feed.xml) |
-| `05` | Sends optional digests and failure alerts through Telegram |
-| `06` | Records latency, token usage, retries, errors, and SLA breaches |
-
-</div>
-
-## The flow
+## How it works
 
 ```mermaid
 flowchart LR
-    A["arXiv\ncs.AI + cs.LG"] -->|"full week"| S["shortlist"]
-    V["Hugging Face\nvotes"] --> S
-    S -->|"60 papers"| B["LLM ranker"]
-    B -->|"best 3"| C["distiller"]
-    C -->|"TL;DR + innovation + impact"| D["Markdown report"]
-    D --> E["Website + RSS"]
-    D --> F["Telegram digest"]
-
-    classDef source fill:#B31B1B,color:#fff,stroke:#B31B1B
-    classDef engine fill:#111827,color:#fff,stroke:#111827
-    classDef output fill:#4F46E5,color:#fff,stroke:#4F46E5
-    classDef optional fill:#0F766E,color:#fff,stroke:#0F766E
-    class A,V source
-    class S,B,C engine
-    class D,E output
-    class F optional
+    A["arXiv: the full week"] --> S["Shortlist of 60"]
+    V["Hugging Face votes"] --> S
+    S --> R["LLM ranking"]
+    R --> D["LLM summaries of the best 3"]
+    D --> M["Markdown report"]
+    M --> W["Website and RSS"]
+    M --> T["Telegram or Slack"]
 ```
 
-## Quick start
+1. **Fetch.** Reads every paper from the last 7 days, plus 3 days of overlap because arXiv announces papers late. Papers from earlier reports are skipped.
+2. **Shortlist.** Scores papers by Hugging Face community votes, released code, and acceptance at a venue, then keeps the top 60.
+3. **Rank.** An LLM compares titles and short abstracts, and gives a reason for each pick.
+4. **Summarize.** The LLM summarizes the best three from their full abstracts. If one fails, the next in rank takes its place.
+5. **Publish.** Commits the report, deploys the website, and sends the optional notifications.
 
-### 1. Install
+The whole run costs about 6,000 tokens, which fits Groq's free tier.
+
+### Limits
+
+- Summaries come from abstracts, not full papers. Read the paper before relying on a claim.
+- Community votes favour papers that already got attention.
+- A report that could not be fully ranked or summarized is marked **Degraded**, with the reason. Reports from June 20 to November 5, 2026 were published without LLM ranking and are labelled.
+
+## Run your own
+
+### On GitHub, with no server
+
+1. Fork the repository and enable workflows in the **Actions** tab.
+2. Under **Settings → Secrets and variables → Actions**, add the secret `LLM_API_KEY`. A free [Groq](https://console.groq.com/keys) key works.
+3. Under **Settings → Pages**, set the source to **GitHub Actions**.
+4. Run the **AI Paper Scout** workflow. After that it runs every Thursday.
+
+To follow your own field, add repository variables such as `ARXIV_CATEGORIES` and `INTERESTS`.
+
+### On your computer
+
+You need Python 3.10 or newer.
 
 ```bash
 git clone https://github.com/mohabdelkarim/ai-paper-scout.git
 cd ai-paper-scout
-
-# macOS / Linux
 python -m venv .venv
-source .venv/bin/activate
-
-# Windows PowerShell
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-
+source .venv/bin/activate      # Windows: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+cp .env.example .env           # then add your LLM_API_KEY
+
+python scripts/distill.py      # writes reports/YYYY-MM-DD.md
+python scripts/build_site.py   # writes the website to site/
 ```
 
-Requires **Python 3.10 or newer**.
+## Settings
 
-### 2. Configure an LLM provider
-
-Copy the example file and add your key:
-
-```bash
-# macOS / Linux
-cp .env.example .env
-
-# Windows PowerShell
-Copy-Item .env.example .env
-```
-
-```dotenv
-LLM_API_KEY=your_api_key_here
-```
-
-The default configuration uses Groq. You can use any OpenAI-compatible provider by changing `LLM_API_BASE` and `LLM_MODEL`. No source changes required.
-
-### 3. Run the scout
-
-```bash
-python scripts/distill.py
-```
-
-The pipeline fetches, shortlists, ranks, distills, and writes a dated report to `reports/`. It also saves a health snapshot for that run.
-
-### 4. Build the site
-
-```bash
-python scripts/build_site.py
-python -m http.server -d site
-```
-
-This writes a searchable archive, a page per report, an RSS feed, and a sitemap to `site/`, then serves them at `http://localhost:8000`.
-
-## Example output
-
-```text
-reports/
-├── 2026-06-20.md          # three selected and distilled papers
-├── 2026-06-19.md
-└── health/
-    └── 2026-06-20.json    # latency, tokens, retries, SLA, errors
-```
-
-A report follows the same useful shape every time:
-
-```markdown
-## 1. Paper title
-
-**Authors:** ...
-
-**TL;DR:** ...
-
-**Key Innovation:** ...
-
-**Why It Matters:** ...
-
-**Tags:** ...
-
-**Link:** https://arxiv.org/...
-```
-
-## Automation
-
-The repository is ready for GitHub Actions:
-
-| Workflow | Schedule | Purpose |
-| --- | --- | --- |
-| `distill.yml` | Thursdays at `09:00 UTC` | Generate the report and commit it |
-| `pages.yml` | After each report | Build and deploy the website |
-| `test.yml` | On push / pull request | Run unit tests for ranking, parsing, and archive safety |
-| `security.yml` | Mondays at `08:00 UTC` | Block on leaked secrets, scan vulnerabilities, notify via Telegram |
-
-You can also start the distillation workflow manually from the **Actions** tab using `workflow_dispatch`.
-
-To enable the scheduled run, add these repository secrets:
-
-<ol>
-  <li><code>LLM_API_KEY</code>: required</li>
-  <li><code>LLM_API_BASE</code>: optional provider endpoint</li>
-  <li><code>LLM_MODEL</code>: optional model name</li>
-  <li><code>TELEGRAM_BOT_TOKEN</code>: optional notifications</li>
-  <li><code>TELEGRAM_CHAT_ID</code>: optional notifications</li>
-</ol>
-
-## Telegram digests
-
-Set both Telegram variables to receive a compact digest after each run:
-
-```dotenv
-TELEGRAM_BOT_TOKEN=your_bot_token
-TELEGRAM_CHAT_ID=your_chat_id
-```
-
-The message includes the selected papers, their summaries, source links, pipeline health, and a direct link back to this repository. If a run fails, Paper Scout sends a failure alert with the repository link when Telegram is configured. Leaving either variable blank safely disables notifications.
-
-## Configuration reference
+Set these in `.env`, or on GitHub as noted.
 
 | Variable | Required | Default | Purpose |
 | --- | :---: | --- | --- |
@@ -229,75 +98,23 @@ The message includes the selected papers, their summaries, source links, pipelin
 | `LLM_DISTILL_MAX_TOKENS` | No | `800` | Output-token budget for each paper |
 | `TELEGRAM_BOT_TOKEN` | No |  | Telegram bot token |
 | `TELEGRAM_CHAT_ID` | No |  | Destination chat ID |
+| `SLACK_WEBHOOK_AI_PIPELINES` | No |  | Slack webhook for the weekly digest (GitHub only) |
+| `SLACK_WEBHOOK_ALERTS` | No |  | Slack webhook for failed workflows (GitHub only) |
 
-## Reliability by design
-
-The pipeline is designed to produce useful output even when one dependency misbehaves:
-
-<ol>
-  <li>Existing reports are not duplicated.</li>
-  <li>Transient API failures are retried, using the wait time the provider asks for. Requests over an output-token limit are retried with a smaller budget. Auth failures are not retried.</li>
-  <li>If LLM ranking fails, papers are chosen by community votes and metadata, and the report is marked <strong>Degraded</strong> with the reason.</li>
-  <li>Unusable distillations are skipped. The next ranked paper takes over, and the report says so.</li>
-  <li>Telegram is optional and never blocks report generation.</li>
-  <li>Health data records ranking fallback, distill failures, and a degraded flag for every run.</li>
-</ol>
-
-### Health metrics
-
-Each run writes `reports/health/YYYY-MM-DD.json` with:
-
-| Metric | What it tells you |
-| --- | --- |
-| Step latency | Time spent fetching, ranking, and distilling |
-| SLA breaches | Whether a step exceeded its configured threshold |
-| Token usage | Tokens used per step and across the run |
-| Retry count | How often transient API failures occurred |
-| Quality flags | Ranking fallback, distill failures, degraded status |
-| Errors | Step-level failures and their context |
-
-## Project map
-
-```text
-ai-paper-scout/
-├── .github/workflows/
-│   ├── distill.yml          # scheduled research pipeline
-│   ├── pages.yml            # website deployment
-│   ├── test.yml             # unit tests
-│   └── security.yml         # secret + vulnerability scans
-├── scripts/
-│   ├── distill.py           # fetch → shortlist → rank → distill → report → notify
-│   ├── build_site.py        # Markdown reports → website + RSS
-│   └── slack_notify.py      # optional Slack digests
-├── tests/                   # unit tests (pytest)
-├── reports/
-│   ├── YYYY-MM-DD.md        # generated paper briefings
-│   └── health/              # generated pipeline metrics
-├── .env.example             # configuration template
-├── requirements.txt         # pinned runtime dependencies
-├── requirements_dev.txt     # runtime + pytest
-└── README.md
-```
+On GitHub, names starting with `LLM_API`, `TELEGRAM`, or `SLACK`, and `LLM_MODEL`, are **secrets**. The rest are **variables**. Any OpenAI-compatible provider works through `LLM_API_BASE` and `LLM_MODEL`.
 
 ## Troubleshooting
 
-| Symptom | Check |
+| Symptom | What to check |
 | --- | --- |
-| No papers are fetched | Confirm internet access to `export.arxiv.org` and reinstall `arxiv` dependencies |
-| LLM request fails | Verify `LLM_API_KEY`, `LLM_API_BASE`, and `LLM_MODEL` match your provider |
-| Report says Degraded | The report states the reason. `reports/health/` has the details of each step |
-| Telegram is silent | Confirm both Telegram variables are set and the bot can message the target chat |
-| Scheduled workflow does not run | Enable GitHub Actions and check the workflow's UTC schedule |
-| README report list does not update | Keep exactly two `REPORT_INDEX` markers in this file |
+| The LLM request fails | `LLM_API_KEY`, `LLM_API_BASE`, and `LLM_MODEL` must match your provider |
+| A report says Degraded | The report gives the reason, and `reports/health/` has the latency, tokens, retries, and errors of each step |
+| Telegram stays silent | Set both Telegram values, and send your bot a message first |
+| The schedule does not run | GitHub pauses schedules in new forks and after 60 days without activity. Enable the workflow again in **Actions** |
+| The report list does not update | `README.md` must contain exactly two `REPORT_INDEX` markers |
 
-<div align="center">
+## Contributing
 
-Built for curious engineers who want to spend less time searching and more time building.
+Ideas, bug reports, and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md) and the [roadmap](docs/ROADMAP.md).
 
-[Explore the reports](reports/) · [Website](https://mohabdelkarim.github.io/ai-paper-scout/) · [View the workflow](.github/workflows/distill.yml) · [Open an issue](https://github.com/mohabdelkarim/ai-paper-scout/issues)
-
-**Discoverability:** GitHub topics include `ai`, `machine-learning`, `arxiv`, `llm`, `agents`, `python`, `github-actions`, and more. Star the repo if the weekly briefings are useful.
-
-<sub>Created by <a href="https://github.com/mohabdelkarim">@mohabdelkarim</a></sub>
-
-</div>
+Made by [Mohamed Abdelkarim](https://www.mohabdelkarim.com). Released under the [MIT License](LICENSE).

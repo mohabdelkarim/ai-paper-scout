@@ -45,14 +45,18 @@ def site(tmp_path: Path, monkeypatch) -> Path:
             day="2026-12-10",
             rationale="**Degraded run:** LLM ranking was unavailable, so this is unranked.",
             innovation="Technical details under review.",
-        ),
+        ).replace("**Coverage:** 3,323 papers submitted since 2026-12-12\n\n", ""),
         encoding="utf-8",
     )
     (reports / "2026-12-17.md").write_text(
         REPORT.format(
-            day="2026-12-17", rationale="- **Safe**: a <i>reason</i>", innovation="A new thing."
+            day="2026-12-17", rationale="- **Safe**: a <i>reason</i>\n- **Safe <script>Title</script>**: It is <u>good</u>.", innovation="A new thing."
         ),
         encoding="utf-8",
+    )
+    (reports / "health").mkdir()
+    (reports / "health" / "2026-12-17.json").write_text(
+        '{"picks": [{"id": "2611.00001", "position": 131}]}', encoding="utf-8"
     )
     monkeypatch.setattr(build_site, "REPORTS_DIR", reports)
     monkeypatch.setattr(build_site, "HEALTH_DIR", reports / "health")
@@ -82,14 +86,15 @@ def test_pages_escape_untrusted_content(site: Path) -> None:
         assert raw not in pages
     assert "&lt;script&gt;Title&lt;/script&gt;" in pages
     assert "<strong>Safe</strong>: a &lt;i&gt;reason" in pages
+    assert "<h3>Why it was picked</h3><p>It is &lt;u&gt;good" in pages
 
 
 def test_unranked_reports_are_labelled_and_hide_placeholders(site: Path) -> None:
     page = _read(site, "reports/2026-12-10/index.html")
-    assert "not a ranked selection" in page
+    assert "They were not ranked" in page
     assert "under review" not in page
-    assert _read(site, "index.html").count("not ranked by an LLM") == 1
-    assert "not a ranked selection" not in _read(site, "reports/2026-12-17/index.html")
+    assert _read(site, "index.html").count("Newest papers, not ranked") == 1
+    assert "not ranked" not in _read(site, "reports/2026-12-17/index.html")
 
 
 def test_feed_and_sitemap_are_valid_xml(site: Path) -> None:
@@ -103,3 +108,20 @@ def test_feed_and_sitemap_are_valid_xml(site: Path) -> None:
 def test_reports_link_to_their_neighbours(site: Path) -> None:
     assert 'href="../2026-12-10/">Older' in _read(site, "reports/2026-12-17/index.html")
     assert 'href="../2026-12-17/">Newer' in _read(site, "reports/2026-12-10/index.html")
+
+
+def test_dot_field_places_picks_and_counts_every_paper(site: Path) -> None:
+    page = _read(site, "reports/2026-12-17/index.html")
+    assert "1 papers out of 3,323" not in page
+    wide = page.split('<svg class="wide"')[1].split("</svg>")[0]
+    # 3,323 papers in rows of 130: 25 full rows and 73 more. Position 131 is row 2, column 2.
+    assert 'width="1040" height="200"' in wide
+    assert 'y="200" width="584" height="8"' in wide
+    assert 'cx="12.0" cy="12.0"' in wide
+    assert "<svg" not in _read(site, "reports/2026-12-10/index.html")
+
+
+def test_long_author_lists_are_shortened() -> None:
+    names = ", ".join(f"Author {i}" for i in range(38))
+    assert build_site._authors(names).endswith("Author 7, and 30 others")
+    assert build_site._authors("A. One, B. Two") == "A. One, B. Two"

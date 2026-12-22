@@ -5,11 +5,11 @@
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-16A34A)](LICENSE)
 
-Three AI papers worth reading, every week. AI Paper Scout goes through every new `cs.AI` and `cs.LG` paper on arXiv, usually 2,000 to 3,500, picks three with the help of an LLM, and explains what is new and why it matters.
+AI Paper Scout goes through every new `cs.AI` and `cs.LG` paper on arXiv each week, usually 2,000 to 3,500. It picks three with the help of an LLM and explains what is new and why it matters.
 
 **[Read the reports](https://mohabdelkarim.github.io/ai-paper-scout/)** · **[Subscribe by RSS](https://mohabdelkarim.github.io/ai-paper-scout/feed.xml)** · **[Run your own](#run-your-own)**
 
-[![The AI Paper Scout website, listing each weekly report with its three papers](assets/screenshot.png)](https://mohabdelkarim.github.io/ai-paper-scout/)
+[![The AI Paper Scout website: a dot for each of the week's 3,323 papers, with the three picks numbered in yellow](assets/screenshot.png)](https://mohabdelkarim.github.io/ai-paper-scout/)
 
 ## Reports
 
@@ -41,7 +41,7 @@ flowchart LR
     M --> T["Telegram or Slack"]
 ```
 
-1. **Fetch.** Reads every paper from the last 7 days, plus 3 days of overlap because arXiv announces papers late. Papers from earlier reports are skipped.
+1. **Fetch.** Reads every paper from the last 7 days, plus 3 days of overlap because arXiv announces papers late. A missed week is caught up, and papers from earlier reports are skipped.
 2. **Shortlist.** Scores papers by Hugging Face community votes, released code, and acceptance at a venue, then keeps the top 60.
 3. **Rank.** An LLM compares titles and short abstracts, and gives a reason for each pick.
 4. **Summarize.** The LLM summarizes the best three from their full abstracts. If one fails, the next in rank takes its place.
@@ -99,10 +99,11 @@ Set these in `.env`, or on GitHub as noted.
 | `LLM_DISTILL_MAX_TOKENS` | No | `800` | Output-token budget for each paper |
 | `TELEGRAM_BOT_TOKEN` | No |  | Telegram bot token |
 | `TELEGRAM_CHAT_ID` | No |  | Destination chat ID |
+| `PUSH_TOKEN` | No |  | Personal access token, so report commits are pushed by you instead of `github-actions[bot]` (GitHub only) |
 | `SLACK_WEBHOOK_AI_PIPELINES` | No |  | Slack webhook for the weekly digest (GitHub only) |
 | `SLACK_WEBHOOK_ALERTS` | No |  | Slack webhook for failed workflows (GitHub only) |
 
-On GitHub, names starting with `LLM_API`, `TELEGRAM`, or `SLACK`, and `LLM_MODEL`, are **secrets**. The rest are **variables**. Any OpenAI-compatible provider works through `LLM_API_BASE` and `LLM_MODEL`.
+On GitHub, names starting with `LLM_API`, `TELEGRAM`, or `SLACK`, plus `LLM_MODEL` and `PUSH_TOKEN`, are **secrets**. The rest are **variables**. Any OpenAI-compatible provider works through `LLM_API_BASE` and `LLM_MODEL`.
 
 ## Troubleshooting
 

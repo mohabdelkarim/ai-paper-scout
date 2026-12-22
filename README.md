@@ -4,7 +4,7 @@
 
 ### Research signal, without the research overload.
 
-A small, automated pipeline that scans the newest **cs.AI** and **cs.LG** papers on arXiv, uses an OpenAI-compatible LLM to select the three most useful papers, and turns them into practical Markdown briefings.
+A small, automated pipeline that scans a full week of **cs.AI** and **cs.LG** papers on arXiv, uses an OpenAI-compatible LLM to select the three most useful papers, and turns them into practical Markdown briefings.
 
 <br />
 
@@ -18,9 +18,9 @@ A small, automated pipeline that scans the newest **cs.AI** and **cs.LG** papers
 
 <br />
 
-> **60 papers in. 3 decisions out.**
+> **A week of arXiv in. 3 papers out.**
 >
-> Get the important ideas, the novelty behind them, and the practical reason to care, without opening 60 tabs.
+> Get the important ideas, the novelty behind them, and the practical reason to care, without opening dozens of tabs.
 
 </div>
 
@@ -31,16 +31,15 @@ The latest generated reports are listed below. This section is maintained automa
 <!-- REPORT_INDEX -->
 | | | |
 |---|---|---|
-|[Dec 17 · ai-safety](reports/2026-12-17.md)|[Oct 01 · prompt-optimization](reports/2026-10-01.md)|[Jun 07 · Code Language Models](reports/2026-06-07.md)|
-|[Dec 11 · model-quantization](reports/2026-12-11.md)|[Nov 19 · llm-inference](reports/2026-11-19.md)|[Sep 17 · tokenisation](reports/2026-09-17.md)|
-|[Sep 10 · normalizing-flows](reports/2026-09-10.md)|[Jun 15 · Medical Multimodal LLMs](reports/2026-06-15.md)|[Aug 27 · native-visual-reasoning](reports/2026-08-27.md)|
-|[Jun 19 · Large Language Models](reports/2026-06-19.md)|[Nov 26 · computational-complexity](reports/2026-11-26.md)|[Aug 20 · self-play](reports/2026-08-20.md)|
-|[Dec 04 · video-diffusion](reports/2026-12-04.md)|[Sep 24 · diffusion-models](reports/2026-09-24.md)|[Jun 13 · Vision-Language Models](reports/2026-06-13.md)|
-|[Nov 12 · reinforcement-learning](reports/2026-11-12.md)|[Nov 05 · prompt-engineering](reports/2026-11-05.md)|[May 30 · Robotics](reports/2026-05-30.md)|
-|[Oct 08 · research](reports/2026-10-08.md)|[Oct 15 · latent-diffusion](reports/2026-10-15.md)|[Jun 09 · Reinforcement Learning](reports/2026-06-09.md)|
-|[Oct 22 · reinforcement-learning](reports/2026-10-22.md)|[Jun 20 · Robotics](reports/2026-06-20.md)| |
-|[May 31 · Large Language Models](reports/2026-05-31.md)|[Oct 29 · surface-aligned-primitives](reports/2026-10-29.md)| |
-|[Jun 17 · Vision-Language Models](reports/2026-06-17.md)|[Sep 03 · speech-brain-computer-interface](reports/2026-09-03.md)| |
+|[Dec 17 · ai-safety](reports/2026-12-17.md)|[Dec 11 · model-quantization](reports/2026-12-11.md)|[Dec 04 · video-diffusion](reports/2026-12-04.md)|
+|[Nov 26 · computational-complexity](reports/2026-11-26.md)|[Nov 19 · llm-inference](reports/2026-11-19.md)|[Nov 12 · reinforcement-learning](reports/2026-11-12.md)|
+|[Nov 05 · prompt-engineering](reports/2026-11-05.md)|[Oct 29 · surface-aligned-primitives](reports/2026-10-29.md)|[Oct 22 · reinforcement-learning](reports/2026-10-22.md)|
+|[Oct 15 · latent-diffusion](reports/2026-10-15.md)|[Oct 08 · research](reports/2026-10-08.md)|[Oct 01 · prompt-optimization](reports/2026-10-01.md)|
+|[Sep 24 · diffusion-models](reports/2026-09-24.md)|[Sep 17 · tokenisation](reports/2026-09-17.md)|[Sep 10 · normalizing-flows](reports/2026-09-10.md)|
+|[Sep 03 · speech-brain-computer-interface](reports/2026-09-03.md)|[Aug 27 · native-visual-reasoning](reports/2026-08-27.md)|[Aug 20 · self-play](reports/2026-08-20.md)|
+|[Jun 20 · Robotics](reports/2026-06-20.md)|[Jun 19 · Large Language Models](reports/2026-06-19.md)|[Jun 17 · Vision-Language Models](reports/2026-06-17.md)|
+|[Jun 15 · Medical Multimodal LLMs](reports/2026-06-15.md)|[Jun 13 · Vision-Language Models](reports/2026-06-13.md)|[Jun 09 · Reinforcement Learning](reports/2026-06-09.md)|
+|[Jun 07 · Code Language Models](reports/2026-06-07.md)|[May 31 · Large Language Models](reports/2026-05-31.md)|[May 30 · Robotics](reports/2026-05-30.md)|
 <!-- REPORT_INDEX -->
 
 ## Why this exists
@@ -49,7 +48,7 @@ AI research moves faster than most people can read. Paper Scout turns that strea
 
 | Input | Reasoning | Output |
 | --- | --- | --- |
-| The newest 60 papers from `cs.AI` and `cs.LG` | LLM ranking followed by structured distillation | Three readable reports with direct arXiv links |
+| Every `cs.AI` and `cs.LG` paper of the week, usually 2,000 to 3,500 | Shortlist of 60, LLM ranking, then structured distillation | Three readable reports with direct arXiv links |
 
 Each selected paper is reduced to the questions that matter in practice:
 
@@ -66,8 +65,8 @@ Each selected paper is reduced to the questions that matter in practice:
 
 | Signal | What Paper Scout does for you |
 | :---: | --- |
-| `01` | Fetches the latest papers automatically from arXiv |
-| `02` | Ranks candidates with any OpenAI-compatible LLM endpoint |
+| `01` | Fetches the whole week of papers from arXiv and skips any it already covered |
+| `02` | Shortlists by Hugging Face community votes, released code, and peer review, then ranks with any OpenAI-compatible LLM |
 | `03` | Distills the top three into consistent Markdown reports |
 | `04` | Builds a searchable, themeable HTML archive |
 | `05` | Sends optional digests and failure alerts through Telegram |
@@ -79,8 +78,10 @@ Each selected paper is reduced to the questions that matter in practice:
 
 ```mermaid
 flowchart LR
-    A["arXiv\ncs.AI + cs.LG"] -->|"fetch 60"| B["LLM ranker"]
-    B -->|"select top 3"| C["distiller"]
+    A["arXiv\ncs.AI + cs.LG"] -->|"full week"| S["shortlist"]
+    V["Hugging Face\nvotes"] --> S
+    S -->|"60 papers"| B["LLM ranker"]
+    B -->|"best 3"| C["distiller"]
     C -->|"TL;DR + innovation + impact"| D["Markdown report"]
     D --> E["HTML archive"]
     D --> F["Telegram digest"]
@@ -89,8 +90,8 @@ flowchart LR
     classDef engine fill:#111827,color:#fff,stroke:#111827
     classDef output fill:#4F46E5,color:#fff,stroke:#4F46E5
     classDef optional fill:#0F766E,color:#fff,stroke:#0F766E
-    class A source
-    class B,C engine
+    class A,V source
+    class S,B,C engine
     class D,E output
     class F optional
 ```
@@ -140,7 +141,7 @@ The default configuration uses Groq. You can use any OpenAI-compatible provider 
 python scripts/distill.py
 ```
 
-The pipeline fetches, ranks, distills, and writes a dated report to `reports/`. It also saves a health snapshot for that run.
+The pipeline fetches, shortlists, ranks, distills, and writes a dated report to `reports/`. It also saves a health snapshot for that run.
 
 ### 4. Build the archive
 
@@ -219,6 +220,8 @@ The message includes the selected papers, their summaries, source links, pipelin
 | `LLM_API_KEY` | Yes |  | API key for the selected LLM provider |
 | `LLM_API_BASE` | No | `https://api.groq.com/openai/v1` | OpenAI-compatible API base URL |
 | `LLM_MODEL` | No | `qwen/qwen3.8-27b` | Model used for ranking and distillation |
+| `LLM_RANK_MAX_TOKENS` | No | `800` | Output-token budget for ranking |
+| `LLM_DISTILL_MAX_TOKENS` | No | `800` | Output-token budget for each paper |
 | `TELEGRAM_BOT_TOKEN` | No |  | Telegram bot token |
 | `TELEGRAM_CHAT_ID` | No |  | Destination chat ID |
 
@@ -228,9 +231,9 @@ The pipeline is designed to produce useful output even when one dependency misbe
 
 <ol>
   <li>Existing reports are not duplicated.</li>
-  <li>Transient API failures retry up to three times with exponential backoff. Oversized or auth failures are not retried.</li>
-  <li>Ranking uses a compact catalogue so it fits provider token budgets. If ranking still fails, the report is marked <strong>Degraded</strong> and uses the newest papers.</li>
-  <li>Unusable distillations are skipped. The pipeline tries the next candidate instead of writing placeholder text.</li>
+  <li>Transient API failures are retried, using the wait time the provider asks for. Requests over an output-token limit are retried with a smaller budget. Auth failures are not retried.</li>
+  <li>If LLM ranking fails, papers are chosen by community votes and metadata, and the report is marked <strong>Degraded</strong> with the reason.</li>
+  <li>Unusable distillations are skipped. The next ranked paper takes over, and the report says so.</li>
   <li>Telegram is optional and never blocks report generation.</li>
   <li>Health data records ranking fallback, distill failures, and a degraded flag for every run.</li>
 </ol>
@@ -257,7 +260,7 @@ ai-paper-scout/
 │   ├── test.yml             # unit tests
 │   └── security.yml         # secret + vulnerability scans
 ├── scripts/
-│   ├── distill.py           # fetch → rank → distill → report → notify
+│   ├── distill.py           # fetch → shortlist → rank → distill → report → notify
 │   ├── report_archive.py    # Markdown reports → searchable HTML
 │   └── slack_notify.py      # optional Slack digests
 ├── tests/                   # unit tests (pytest)
@@ -277,7 +280,7 @@ ai-paper-scout/
 | --- | --- |
 | No papers are fetched | Confirm internet access to `export.arxiv.org` and reinstall `arxiv` dependencies |
 | LLM request fails | Verify `LLM_API_KEY`, `LLM_API_BASE`, and `LLM_MODEL` match your provider |
-| Report says Degraded | Ranking hit a provider limit or parse failure. Check `reports/health/` for `ranking_fallback` |
+| Report says Degraded | The report states the reason. `reports/health/` has the details of each step |
 | Telegram is silent | Confirm both Telegram variables are set and the bot can message the target chat |
 | Scheduled workflow does not run | Enable GitHub Actions and check the workflow's UTC schedule |
 | README report list does not update | Keep exactly two `REPORT_INDEX` markers in this file |

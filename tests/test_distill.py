@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import date
+import json
+from datetime import date, datetime
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 import distill
 
@@ -44,38 +48,79 @@ def test_ranking_catalogue_stays_under_groq_tpm_budget() -> None:
         for i in range(60)
     ]
     catalogue = distill.build_paper_catalogue(papers)
-    prompt = distill.PAPER_RANKING_PROMPT.format(papers=catalogue)
+    prompt = distill.PAPER_RANKING_PROMPT.format(count=8, papers=catalogue)
     # rough token estimate: ~4 chars/token for English technical text
     estimated_tokens = len(prompt) // 4
     assert estimated_tokens < 7000, estimated_tokens
 
 
-def test_is_retryable_api_error_rejects_oversized_requests() -> None:
-    err = RuntimeError(
-        "LLM API HTTP 413: Request too large for model, please reduce your message size"
-    )
-    assert distill._is_retryable_api_error(err) is False
+OTPM_ERROR = (
+    "LLM API HTTP 429: Request too large for model on output tokens per minute "
+    "(OTPM): Limit 1000, Requested 1400. Please reduce max_tokens and try again."
+)
 
 
-def test_is_retryable_api_error_allows_transient_rate_limits() -> None:
-    err = RuntimeError("LLM API HTTP 429: rate_limit_exceeded, try again later")
-    assert distill._is_retryable_api_error(err) is True
+@pytest.mark.parametrize(
+    ("status", "message", "expected"),
+    [
+        (429, "rate_limit_exceeded, try again later", True),
+        # Digits inside the message must not be read as a status code.
+        (429, "Rate limit reached: Limit 8000, Used 7401, Requested 1413", True),
+        (429, "Request too large on tokens per minute (TPM): Limit 8000", False),
+        (413, "Request too large for model", False),
+        (404, "model_not_found", False),
+        (401, "invalid_api_key", False),
+        (503, "overloaded", True),
+        (None, "LLM transport error: timeout", True),
+    ],
+)
+def test_retry_decision_uses_http_status(status, message, expected) -> None:
+    assert distill._is_retryable_api_error(distill.LLMError(message, status=status)) is expected
 
 
-def test_is_retryable_api_error_rejects_missing_model() -> None:
-    err = RuntimeError(
-        'LLM API HTTP 404: {"error":{"message":"The model does not exist","code":"model_not_found"}}'
-    )
-    assert distill._is_retryable_api_error(err) is False
+def test_oversized_output_request_is_retried_smaller(monkeypatch) -> None:
+    sent = []
+
+    def fake_call(messages, temperature, max_tokens):
+        sent.append(max_tokens)
+        if max_tokens > 1000:
+            raise distill.LLMError(OTPM_ERROR, status=429)
+        return "ok", 50
+
+    monkeypatch.setattr(distill, "_call_llm_once", fake_call)
+    monkeypatch.setattr(distill.time, "sleep", lambda _: None)
+    metric: dict = {}
+    assert distill._call_llm_with_retry([], 0.1, 1400, metric) == "ok"
+    assert sent == [1400, 900]
+    assert metric == {"retries": 1, "tokens_used": 50}
+
+
+def test_retry_gives_up_when_the_wait_is_too_long(monkeypatch) -> None:
+    def fake_call(*_):
+        raise distill.LLMError("Rate limit. try again in 7m12.5s", status=429)
+
+    monkeypatch.setattr(distill, "_call_llm_once", fake_call)
+    monkeypatch.setattr(distill.time, "sleep", lambda _: pytest.fail("should not wait"))
+    with pytest.raises(distill.LLMError, match="after 1 attempts"):
+        distill._call_llm_with_retry([], 0.1, 100)
 
 
 def test_chat_completions_url_joins_base() -> None:
     assert distill._chat_completions_url().endswith("/chat/completions")
 
 
-def test_retry_wait_seconds_parses_provider_hint() -> None:
-    err = RuntimeError("Rate limit. Please try again in 11.3925s. Need more tokens?")
-    assert distill._retry_wait_seconds(err, 0) == 12.1425
+@pytest.mark.parametrize(
+    ("message", "seconds"),
+    [
+        ("Please try again in 11.3925s. Need more tokens?", 12.1425),
+        ("Please try again in 7m12.5s.", 433.25),
+        ("Please try again in 1h2m.", 3720.75),
+        ("Please try again in 500ms.", 1.25),
+        ("no hint", 2.0),
+    ],
+)
+def test_retry_wait_seconds_parses_provider_hint(message, seconds) -> None:
+    assert distill._retry_wait_seconds(distill.LLMError(message, status=429), 0) == seconds
 
 
 def test_is_usable_distillation_rejects_placeholders() -> None:
@@ -152,10 +197,150 @@ def test_update_readme_index_inserts_new_report(tmp_path: Path, monkeypatch) -> 
     assert "Nov 12" in text
 
 
-def test_selection_rationale_marks_degraded_runs() -> None:
-    text = distill.format_selection_rationale(
-        "Fallback: ranking failed.",
-        ranking_fallback=True,
+def test_report_index_stays_sorted_across_updates(tmp_path: Path, monkeypatch) -> None:
+    readme = tmp_path / "README.md"
+    readme.write_text("<!-- REPORT_INDEX -->\n<!-- REPORT_INDEX -->\n", encoding="utf-8")
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    monkeypatch.setattr(distill, "README_PATH", readme)
+    monkeypatch.setattr(distill, "REPORTS_DIR", reports)
+
+    days = [date(2026, 11, d) for d in range(1, 13)]
+    for day in days:
+        report = reports / f"{day}.md"
+        report.write_text("**Tags:** robotics\n", encoding="utf-8")
+        assert distill.update_readme_index(day, report) is True
+
+    text = readme.read_text(encoding="utf-8")
+    links = distill.re.findall(r"\((reports/[^)]+)\)", text)
+    assert links == [f"reports/{d}.md" for d in reversed(days)]
+    table = [line for line in text.splitlines() if line.startswith("|")]
+    assert {line.count("|") for line in table} == {4}
+
+
+def _paper(number: int, **extra) -> dict:
+    return {
+        "title": f"Paper {number}",
+        "authors": "A. Author",
+        "abstract": "We study a problem.",
+        "comment": "",
+        "url": f"https://arxiv.org/abs/2612.{number:05d}v1",
+        "published": "2026-12-10",
+        **extra,
+    }
+
+
+def test_shortlist_prefers_signals_and_skips_reported_papers() -> None:
+    papers = [_paper(i) for i in range(100)]
+    papers[70]["abstract"] += " Code: https://github.com/a/b"
+    shortlist = distill.shortlist_papers(papers, {"2612.00050": 40, "2612.00051": 90}, {"2612.00051"})
+    assert len(shortlist) == distill.SHORTLIST_SIZE
+    assert [p["title"] for p in shortlist[:2]] == ["Paper 50", "Paper 70"]
+    assert "Paper 51" not in {p["title"] for p in shortlist}
+
+
+def test_arxiv_query_overlaps_the_previous_week() -> None:
+    query = distill.build_arxiv_query(date(2026, 12, 17))
+    assert "submittedDate:[202612070000 TO 202612172359]" in query
+
+
+def test_ranking_ignores_invalid_and_duplicate_entries() -> None:
+    raw = [{"index": 2, "reason": "a\nb"}, {"index": 2}, {"index": 99}, {"index": "x"}, 1]
+    assert distill._coerce_ranking(raw, 5) == [(2, "a b"), (1, "")]
+    assert distill._coerce_ranking("nope", 5) == []
+
+
+@pytest.fixture
+def pipeline(tmp_path: Path, monkeypatch):
+    """Run main() against a temp repo with fake arXiv, votes, and LLM responses."""
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    (tmp_path / "README.md").write_text(
+        "<!-- REPORT_INDEX -->\n<!-- REPORT_INDEX -->\n", encoding="utf-8"
     )
-    assert "Degraded" in text
-    assert "not a curated ranking" in text.lower() or "newest" in text.lower()
+    monkeypatch.setattr(distill, "REPORTS_DIR", reports)
+    monkeypatch.setattr(distill, "HEALTH_DIR", reports / "health")
+    monkeypatch.setattr(distill, "README_PATH", tmp_path / "README.md")
+    monkeypatch.setattr(distill, "LLM_API_KEY", "test")
+    monkeypatch.setattr(distill, "TELEGRAM_BOT_TOKEN", "")
+    monkeypatch.setattr(distill.time, "sleep", lambda _: None)
+    monkeypatch.setattr(distill, "fetch_community_votes", lambda *_: {"2612.00001": 9})
+
+    results = [
+        SimpleNamespace(
+            title=f"Paper {i}",
+            authors=[SimpleNamespace(name="A. Author")],
+            summary="We study\na problem.",
+            comment=None,
+            entry_id=f"http://arxiv.org/abs/2612.{i:05d}v1",
+            published=datetime(2026, 12, 10),
+        )
+        for i in range(20)
+    ]
+    monkeypatch.setattr(
+        distill.arxiv, "Client", lambda **_: SimpleNamespace(results=lambda _: iter(results))
+    )
+
+    def run(llm):
+        monkeypatch.setattr(distill, "_call_llm_once", llm)
+        path = distill.main()
+        health = json.loads((reports / "health" / f"{path.stem}.json").read_text(encoding="utf-8"))
+        return path.read_text(encoding="utf-8"), health
+
+    return run
+
+
+def _fake_llm(*, rank=True, failing=()):
+    def call(messages, temperature, max_tokens):
+        prompt = messages[1]["content"]
+        if "Paper list:" in prompt:
+            if not rank:
+                raise distill.LLMError("bad request", status=400)
+            order = [
+                {"index": i, "reason": f"Reason {i}"} for i in range(5)
+            ]
+            return json.dumps({"ranking": order}), 10
+        title = distill.re.search(r"Paper title: (.+)", prompt).group(1)
+        if title in failing:
+            raise distill.LLMError("bad request", status=400)
+        return json.dumps({
+            "tldr": f"Summary of {title}",
+            "key_innovation": "An idea.",
+            "why_it_matters": "It helps.",
+            "tags": ["agents"],
+        }), 10
+
+    return call
+
+
+def test_pipeline_writes_a_clean_report(pipeline) -> None:
+    report, health = pipeline(_fake_llm())
+    assert report.count("**TL;DR:**") == 3
+    assert "Paper 1**: Reason 0" in report  # the voted paper leads the shortlist
+    assert "20 papers submitted since" in report
+    assert "Degraded" not in report
+    assert "https://arxiv.org/abs/2612.00001v1" in report
+    assert health["quality"]["degraded"] is False
+    assert health["quality"]["candidates"] == 20
+
+
+def test_replacement_paper_brings_its_own_reason(pipeline) -> None:
+    report, health = pipeline(_fake_llm(failing=("Paper 1",)))
+    assert "Paper 1**" not in report
+    assert "Reason 0" not in report
+    assert all(f"Reason {i}" in report for i in (1, 2, 3))
+    assert "**Degraded run:** 1 higher-placed paper" in report
+    assert health["quality"]["distill_failures"] == 1
+
+
+def test_ranking_failure_is_disclosed_and_uses_signals(pipeline) -> None:
+    report, health = pipeline(_fake_llm(rank=False))
+    assert "LLM ranking was unavailable" in report
+    assert "## 1. Paper 1\n" in report
+    assert health["quality"]["ranking_fallback"] is True
+
+
+def test_pipeline_refuses_to_write_an_empty_report(pipeline, tmp_path: Path) -> None:
+    with pytest.raises(RuntimeError, match="No usable"):
+        pipeline(_fake_llm(failing=[f"Paper {i}" for i in range(20)]))
+    assert not list((tmp_path / "reports").glob("*.md"))

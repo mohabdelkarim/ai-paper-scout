@@ -3,17 +3,10 @@
 Planned work, in priority order. Each phase ships on its own and leaves the
 weekly run working.
 
-## Phase 1: Trustworthy output
+## Phase 1: Trustworthy output (done)
 
-| Item | Why | Done when |
-| --- | --- | --- |
-| Cover the full week | The scout reads the 60 newest submissions, about two hours of arXiv. A typical week in `cs.AI` and `cs.LG` has around 2,400 papers. | Every paper from the last 7 days is a candidate, narrowed to a shortlist before LLM ranking |
-| Respect output-token limits | `max_tokens=1400` can exceed a provider's output-token limit, so a selected paper gets dropped. | Limits are configurable and an oversized request is retried with a smaller budget |
-| Classify errors by HTTP status | Matching `401` or `413` anywhere in the message can turn a normal rate limit into a permanent failure. | Decisions use the status code, with regression tests |
-| Keep the rationale in sync | If a selected paper is replaced, the rationale still describes the original one, and it cites internal list numbers. | The rationale covers only published papers, by title |
-| Replace with the next best paper | Replacements are currently the newest papers, not the next in rank. | The LLM returns a longer ranked list and replacements follow it |
-| Mark every degraded report | Only ranking fallback is shown in the report. | Any degraded run says so in the report |
-| Sort the report index | The README index is read by row but written by column, so its order changes on every run. | Newest first, with a test covering repeated updates |
+The scout covers the full week, replaces papers in ranked order, explains only
+what it publishes, and discloses every degraded run.
 
 ## Phase 2: A public site
 

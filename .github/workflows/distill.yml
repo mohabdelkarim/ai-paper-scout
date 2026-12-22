@@ -17,7 +17,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          persist-credentials: true
+          # With a PUSH_TOKEN secret, pushes are made by its owner instead of github-actions[bot].
+          token: ${{ secrets.PUSH_TOKEN || github.token }}
           fetch-depth: 0
 
       - name: Setup Python
@@ -79,7 +80,7 @@ jobs:
           if not p.exists():
               print('Paper Scout report generated')
               sys.exit(0)
-          lines = [l.strip() for l in p.read_text(encoding='utf-8').splitlines() if l.startswith('## ')]
+          lines = [l.strip() for l in p.read_text(encoding='utf-8').splitlines() if l.startswith('## ') and l[3].isdigit()]
           print('\\n'.join(lines[:3]) or p.name)
           ")
           python scripts/slack_notify.py --digest \

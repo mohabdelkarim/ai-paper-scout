@@ -109,7 +109,7 @@ def test_retry_gives_up_when_the_wait_is_too_long(monkeypatch) -> None:
 
 
 def _import_with_env(**env) -> subprocess.CompletedProcess:
-    code = "import distill as d; print(d._chat_completions_url(), d.TOP_N, d.build_arxiv_query(d.date(2026, 1, 9)))"
+    code = "import distill as d; print(d._chat_completions_url(), d.TOP_N, d.build_arxiv_query(d.date(2025, 12, 30), d.date(2026, 1, 9)))"
     return subprocess.run(
         [sys.executable, "-c", code],
         cwd=Path(distill.__file__).parent,
@@ -267,9 +267,22 @@ def test_shortlist_prefers_signals_and_skips_reported_papers() -> None:
     assert "Paper 51" not in {p["title"] for p in shortlist}
 
 
-def test_arxiv_query_overlaps_the_previous_week() -> None:
-    query = distill.build_arxiv_query(date(2026, 12, 17))
+def test_arxiv_query_overlaps_the_previous_week(tmp_path: Path, monkeypatch) -> None:
+    today = date(2026, 12, 17)
+    monkeypatch.setattr(distill, "REPORTS_DIR", tmp_path)
+    assert distill.window_start(today) == date(2026, 12, 7)
+    (tmp_path / "2026-12-10.md").touch()
+    assert distill.window_start(today) == date(2026, 12, 7)
+    query = distill.build_arxiv_query(date(2026, 12, 7), today)
     assert "submittedDate:[202612070000 TO 202612172359]" in query
+
+
+def test_a_missed_week_is_caught_up(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(distill, "REPORTS_DIR", tmp_path)
+    (tmp_path / "2026-12-03.md").touch()
+    assert distill.window_start(date(2026, 12, 17)) == date(2026, 11, 30)
+    (tmp_path / "2026-12-03.md").rename(tmp_path / "2026-06-01.md")
+    assert distill.window_start(date(2026, 12, 17)) == date(2026, 11, 19)
 
 
 def test_ranking_ignores_invalid_and_duplicate_entries() -> None:
@@ -350,6 +363,8 @@ def test_pipeline_writes_a_clean_report(pipeline) -> None:
     assert "https://arxiv.org/abs/2612.00001v1" in report
     assert health["quality"]["degraded"] is False
     assert health["quality"]["candidates"] == 20
+    # Results arrive newest first, so Paper 1 of 20 is second to last by date.
+    assert health["picks"][0] == {"id": "2612.00001", "position": 18}
 
 
 def test_replacement_paper_brings_its_own_reason(pipeline) -> None:
@@ -366,6 +381,24 @@ def test_ranking_failure_is_disclosed_and_uses_signals(pipeline) -> None:
     assert "LLM ranking was unavailable" in report
     assert "## 1. Paper 1\n" in report
     assert health["quality"]["ranking_fallback"] is True
+
+
+def test_report_survives_an_arxiv_outage(pipeline, monkeypatch) -> None:
+    original = distill.arxiv.Client().results
+
+    def flaky(search):
+        yield from list(original(search))[:12]
+        raise distill.arxiv.HTTPError("https://export.arxiv.org", 3, 503)
+
+    papers = list(original(None))
+    monkeypatch.setattr(
+        distill.arxiv, "Client", lambda **_: SimpleNamespace(results=lambda s: flaky(s))
+    )
+    original = lambda _: iter(papers)  # noqa: E731
+    report, health = pipeline(_fake_llm())
+    assert "12 papers submitted since" in report
+    assert "arXiv stopped responding" in report
+    assert health["quality"]["partial_fetch"] is True
 
 
 def test_pipeline_refuses_to_write_an_empty_report(pipeline, tmp_path: Path) -> None:

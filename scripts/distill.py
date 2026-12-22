@@ -71,7 +71,10 @@ README_PATH = Path(__file__).parent.parent / "README.md"
 # back further than a week. Papers already covered by a report are skipped.
 LOOKBACK_DAYS = _env_int("LOOKBACK_DAYS", 7)
 OVERLAP_DAYS = 3
-MAX_CANDIDATES = 6000
+MAX_LOOKBACK_DAYS = 28
+MAX_CANDIDATES = 12000
+FETCH_ATTEMPTS = 3
+FETCH_RETRY_WAIT = 60.0
 SHORTLIST_SIZE = 60
 TOP_N = _env_int("PAPERS_PER_REPORT", 3)
 RANKED_COUNT = TOP_N + 5  # spare ranked papers replace any that cannot be distilled
@@ -96,7 +99,7 @@ PLACEHOLDER_INNOVATION = "Technical details under review."
 PLACEHOLDER_IMPACT = "Potential impact on AI/ML field."
 
 SLA_THRESHOLDS = {
-    "arxiv_fetch": 60.0,
+    "arxiv_fetch": 120.0,
     "community_signal": 30.0,
     "llm_ranking": 35.0,
     "llm_distill": 25.0,
@@ -177,10 +180,16 @@ def track(name: str, metrics: list):
 
 
 def degraded_reasons(
-    *, ranking_fallback: bool, distill_failures: int, papers_written: int
+    *,
+    ranking_fallback: bool,
+    distill_failures: int,
+    papers_written: int,
+    partial_fetch: bool = False,
 ) -> list[str]:
     """Explain, for readers, everything that lowered the quality of a run."""
     reasons = []
+    if partial_fetch:
+        reasons.append("arXiv stopped responding, so the oldest papers of the period are missing.")
     if ranking_fallback:
         reasons.append(
             "LLM ranking was unavailable, so papers were chosen by community "
@@ -207,6 +216,8 @@ def build_health_payload(
     papers_written: int = 0,
     candidates: int = 0,
     community_signal: bool = True,
+    partial_fetch: bool = False,
+    picks: Optional[list[dict]] = None,
 ) -> dict:
     """Build the health JSON payload for a pipeline run."""
     degraded = bool(
@@ -214,11 +225,13 @@ def build_health_payload(
             ranking_fallback=ranking_fallback,
             distill_failures=distill_failures,
             papers_written=papers_written,
+            partial_fetch=partial_fetch,
         )
     )
     return {
         "date": today.isoformat(),
         "pipeline_success": pipeline_ok,
+        "picks": picks or [],
         "steps": metrics,
         "quality": {
             "ranking_fallback": ranking_fallback,
@@ -226,6 +239,7 @@ def build_health_payload(
             "papers_written": papers_written,
             "candidates": candidates,
             "community_signal": community_signal,
+            "partial_fetch": partial_fetch,
             "degraded": degraded,
         },
         "summary": {
@@ -239,30 +253,11 @@ def build_health_payload(
     }
 
 
-def save_health_metrics(
-    today: date,
-    metrics: list,
-    *,
-    pipeline_ok: bool,
-    ranking_fallback: bool = False,
-    distill_failures: int = 0,
-    papers_written: int = 0,
-    candidates: int = 0,
-    community_signal: bool = True,
-) -> Path:
+def save_health_metrics(today: date, metrics: list, *, pipeline_ok: bool, **quality: Any) -> Path:
     """Persist health data to reports/health/YYYY-MM-DD.json."""
     HEALTH_DIR.mkdir(parents=True, exist_ok=True)
     path = HEALTH_DIR / f"{today.isoformat()}.json"
-    payload = build_health_payload(
-        today,
-        metrics,
-        pipeline_ok=pipeline_ok,
-        ranking_fallback=ranking_fallback,
-        distill_failures=distill_failures,
-        papers_written=papers_written,
-        candidates=candidates,
-        community_signal=community_signal,
-    )
+    payload = build_health_payload(today, metrics, pipeline_ok=pipeline_ok, **quality)
     # Atomic replace avoids a late-failed process clobbering a successful run's file.
     tmp_path = path.with_suffix(".json.tmp")
     tmp_path.write_text(
@@ -359,7 +354,7 @@ def build_telegram_message(
 
 def validate_env() -> None:
     if not LLM_API_KEY:
-        raise EnvironmentError(
+        raise SystemExit(
             "LLM_API_KEY is not set. Copy .env.example to .env and fill in your values."
         )
 
@@ -378,50 +373,83 @@ def load_reported_ids() -> set[str]:
     return ids
 
 
-def build_arxiv_query(today: date) -> str:
-    start = today - timedelta(days=LOOKBACK_DAYS + OVERLAP_DAYS)
+def window_start(today: date) -> date:
+    """Return the first submission day to cover.
+
+    A missed or failed week is caught up by starting from the last report.
+    """
+    days = LOOKBACK_DAYS
+    earlier = [
+        path.stem
+        for path in REPORTS_DIR.glob("[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].md")
+        if path.stem < today.isoformat()
+    ]
+    if earlier:
+        days = max(days, (today - date.fromisoformat(max(earlier))).days)
+    return today - timedelta(days=min(days + OVERLAP_DAYS, MAX_LOOKBACK_DAYS))
+
+
+def build_arxiv_query(start: date, today: date) -> str:
     categories = " OR ".join(f"cat:{c}" for c in ARXIV_CATEGORIES)
-    return (
-        f"({categories}) AND "
-        f"submittedDate:[{start:%Y%m%d}0000 TO {today:%Y%m%d}2359]"
-    )
+    return f"({categories}) AND submittedDate:[{start:%Y%m%d}0000 TO {today:%Y%m%d}2359]"
 
 
-def fetch_papers(metrics: list, today: date) -> list[dict]:
-    """Fetch every paper submitted in the lookback window."""
-    query = build_arxiv_query(today)
+def fetch_papers(metrics: list, start: date, today: date) -> tuple[list[dict], bool]:
+    """Fetch the papers submitted since start, newest first.
+
+    Returns the papers and whether arXiv failed before sending all of them.
+    """
+    query = build_arxiv_query(start, today)
     logger.info(f"Fetching papers from arXiv: {query}")
-    papers: list[dict] = []
-    with track("arxiv_fetch", metrics):
-        search = arxiv.Search(
-            query=query,
-            max_results=MAX_CANDIDATES,
-            sort_by=arxiv.SortCriterion.SubmittedDate,
-            sort_order=arxiv.SortOrder.Descending,
-        )
-        client = arxiv.Client(page_size=1000, delay_seconds=3.0, num_retries=4)
-        for result in client.results(search):
-            papers.append({
-                "title": _one_line(result.title),
-                "authors": ", ".join(a.name for a in result.authors),
-                "abstract": _one_line(result.summary),
-                "comment": _one_line(result.comment or ""),
-                "url": result.entry_id.replace("http://", "https://", 1),
-                "published": result.published.strftime("%Y-%m-%d"),
-            })
-        if not papers:
+    best: list[dict] = []
+    partial = True
+    with track("arxiv_fetch", metrics) as entry:
+        for attempt in range(FETCH_ATTEMPTS):
+            papers: list[dict] = []
+            try:
+                search = arxiv.Search(
+                    query=query,
+                    max_results=MAX_CANDIDATES,
+                    sort_by=arxiv.SortCriterion.SubmittedDate,
+                    sort_order=arxiv.SortOrder.Descending,
+                )
+                client = arxiv.Client(page_size=1000, delay_seconds=3.0, num_retries=4)
+                for result in client.results(search):
+                    papers.append({
+                        "title": _one_line(result.title),
+                        "authors": ", ".join(a.name for a in result.authors),
+                        "abstract": _one_line(result.summary),
+                        "comment": _one_line(result.comment or ""),
+                        "url": result.entry_id.replace("http://", "https://", 1),
+                        "published": result.published.strftime("%Y-%m-%d"),
+                    })
+                best, partial = papers, False
+                break
+            except (arxiv.ArxivError, OSError) as e:  # requests errors are OSErrors
+                best = max(best, papers, key=len)
+                logger.warning(
+                    f"arXiv failed after {len(papers)} papers "
+                    f"(attempt {attempt + 1}/{FETCH_ATTEMPTS}): {e}"
+                )
+                entry["retries"] = attempt
+                if attempt < FETCH_ATTEMPTS - 1:
+                    time.sleep(FETCH_RETRY_WAIT)
+        if not best:
             raise RuntimeError("No papers fetched from arXiv. Check network connectivity.")
-    logger.info(f"Fetched {len(papers)} papers")
-    return papers
+    # Remember each paper's place in submission order, oldest first.
+    for position, paper in enumerate(reversed(best)):
+        paper["position"] = position
+    logger.info(f"Fetched {len(best)} papers")
+    return best, partial
 
 
-def fetch_community_votes(metrics: list, today: date) -> dict[str, int]:
+def fetch_community_votes(metrics: list, start: date, today: date) -> dict[str, int]:
     """Return Hugging Face Daily Papers upvotes by arXiv id. Empty if unavailable."""
     votes: dict[str, int] = {}
     with track("community_signal", metrics) as entry:
         try:
             with httpx.Client(timeout=15.0) as client:
-                for offset in range(LOOKBACK_DAYS + OVERLAP_DAYS + 1):
+                for offset in range((today - start).days + 1):
                     day = today - timedelta(days=offset)
                     resp = client.get(
                         HF_DAILY_PAPERS_URL,
@@ -864,6 +892,7 @@ def write_report(
     today: date,
     distilled_papers: list[dict],
     *,
+    start: date,
     notes: list[str],
     candidates: int,
 ) -> Path:
@@ -871,7 +900,6 @@ def write_report(
     report_path = REPORTS_DIR / f"{today.isoformat()}.md"
     logger.info(f"Writing report to {report_path}")
     rationale = format_selection_rationale(distilled_papers, notes)
-    start = today - timedelta(days=LOOKBACK_DAYS + OVERLAP_DAYS)
     with open(report_path, "w", encoding="utf-8") as f:
         f.write(f"# AI Paper Scout Report — {today.isoformat()}\n\n")
         f.write(
@@ -976,9 +1004,10 @@ def main() -> Optional[Path]:
         return None
 
     try:
-        papers = fetch_papers(metrics, today)
+        start = window_start(today)
+        papers, quality["partial_fetch"] = fetch_papers(metrics, start, today)
         quality["candidates"] = len(papers)
-        votes = fetch_community_votes(metrics, today)
+        votes = fetch_community_votes(metrics, start, today)
         quality["community_signal"] = bool(votes)
         shortlist = shortlist_papers(papers, votes, load_reported_ids())
         if not shortlist:
@@ -996,11 +1025,15 @@ def main() -> Optional[Path]:
             ranking_fallback=quality["ranking_fallback"],
             distill_failures=quality["distill_failures"],
             papers_written=len(distilled),
+            partial_fetch=quality["partial_fetch"],
         )
+        quality["picks"] = [
+            {"id": arxiv_id(p["url"]), "position": p["position"]} for p in distilled
+        ]
         for note in notes:
             logger.warning(note)
 
-        write_report(today, distilled, notes=notes, candidates=len(papers))
+        write_report(today, distilled, start=start, notes=notes, candidates=len(papers))
         logger.info(f"Report written to: {report_path}")
         update_readme_index(today, report_path)
 

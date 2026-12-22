@@ -18,6 +18,8 @@ jobs:
   trivy-scan:
     name: Trivy Vulnerability Scan
     runs-on: ubuntu-latest
+    env:
+      SLACK_WEBHOOK_ALERTS: ${{ secrets.SLACK_WEBHOOK_ALERTS }}
 
     steps:
       - name: Checkout repository
@@ -69,6 +71,7 @@ jobs:
           from pathlib import Path
 
           bot_token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+          repository = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}"
           chat_id   = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 
           if not bot_token or not chat_id:
@@ -136,14 +139,14 @@ jobs:
 
           lines += [
               "",
-              "Actions: https://github.com/mohabdelkarim/ai-paper-scout/actions",
-              "Repository: https://github.com/mohabdelkarim/ai-paper-scout",
+              f"Actions: {repository}/actions",
+              f"Repository: {repository}",
           ]
 
           message = "\n".join(lines)
           max_message_length = 4096
           if len(message) > max_message_length:
-              repository_line = "Repository: https://github.com/mohabdelkarim/ai-paper-scout"
+              repository_line = f"Repository: {repository}"
               message = message[:max_message_length - len(repository_line) - 2].rstrip() + "\n\n" + repository_line
 
           import urllib.error
@@ -170,7 +173,7 @@ jobs:
           EOF
 
       - name: Notify Slack on failure
-        if: failure()
+        if: failure() && env.SLACK_WEBHOOK_ALERTS != ''
         uses: slackapi/slack-github-action@v4.0.0
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_ALERTS }}

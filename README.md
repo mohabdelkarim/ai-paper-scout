@@ -16,15 +16,16 @@ Three AI papers worth reading, every week. AI Paper Scout goes through every new
 <!-- REPORT_INDEX -->
 | | | |
 |---|---|---|
-|[Dec 17 · ai-safety](reports/2026-12-17.md)|[Dec 11 · model-quantization](reports/2026-12-11.md)|[Dec 04 · video-diffusion](reports/2026-12-04.md)|
-|[Nov 26 · computational-complexity](reports/2026-11-26.md)|[Nov 19 · llm-inference](reports/2026-11-19.md)|[Nov 12 · reinforcement-learning](reports/2026-11-12.md)|
-|[Nov 05 · prompt-engineering](reports/2026-11-05.md)|[Oct 29 · surface-aligned-primitives](reports/2026-10-29.md)|[Oct 22 · reinforcement-learning](reports/2026-10-22.md)|
-|[Oct 15 · latent-diffusion](reports/2026-10-15.md)|[Oct 08 · research](reports/2026-10-08.md)|[Oct 01 · prompt-optimization](reports/2026-10-01.md)|
-|[Sep 24 · diffusion-models](reports/2026-09-24.md)|[Sep 17 · tokenisation](reports/2026-09-17.md)|[Sep 10 · normalizing-flows](reports/2026-09-10.md)|
-|[Sep 03 · speech-brain-computer-interface](reports/2026-09-03.md)|[Aug 27 · native-visual-reasoning](reports/2026-08-27.md)|[Aug 20 · self-play](reports/2026-08-20.md)|
-|[Jun 20 · Robotics](reports/2026-06-20.md)|[Jun 19 · Large Language Models](reports/2026-06-19.md)|[Jun 17 · Vision-Language Models](reports/2026-06-17.md)|
-|[Jun 15 · Medical Multimodal LLMs](reports/2026-06-15.md)|[Jun 13 · Vision-Language Models](reports/2026-06-13.md)|[Jun 09 · Reinforcement Learning](reports/2026-06-09.md)|
-|[Jun 07 · Code Language Models](reports/2026-06-07.md)|[May 31 · Large Language Models](reports/2026-05-31.md)|[May 30 · Robotics](reports/2026-05-30.md)|
+|[Dec 22 · mixture-of-experts](reports/2026-12-22.md)|[Dec 17 · ai-safety](reports/2026-12-17.md)|[Dec 11 · model-quantization](reports/2026-12-11.md)|
+|[Dec 04 · video-diffusion](reports/2026-12-04.md)|[Nov 26 · computational-complexity](reports/2026-11-26.md)|[Nov 19 · llm-inference](reports/2026-11-19.md)|
+|[Nov 12 · reinforcement-learning](reports/2026-11-12.md)|[Nov 05 · prompt-engineering](reports/2026-11-05.md)|[Oct 29 · surface-aligned-primitives](reports/2026-10-29.md)|
+|[Oct 22 · reinforcement-learning](reports/2026-10-22.md)|[Oct 15 · latent-diffusion](reports/2026-10-15.md)|[Oct 08 · research](reports/2026-10-08.md)|
+|[Oct 01 · prompt-optimization](reports/2026-10-01.md)|[Sep 24 · diffusion-models](reports/2026-09-24.md)|[Sep 17 · tokenisation](reports/2026-09-17.md)|
+|[Sep 10 · normalizing-flows](reports/2026-09-10.md)|[Sep 03 · speech-brain-computer-interface](reports/2026-09-03.md)|[Aug 27 · native-visual-reasoning](reports/2026-08-27.md)|
+|[Aug 20 · self-play](reports/2026-08-20.md)|[Jun 20 · Robotics](reports/2026-06-20.md)|[Jun 19 · Large Language Models](reports/2026-06-19.md)|
+|[Jun 17 · Vision-Language Models](reports/2026-06-17.md)|[Jun 15 · Medical Multimodal LLMs](reports/2026-06-15.md)|[Jun 13 · Vision-Language Models](reports/2026-06-13.md)|
+|[Jun 09 · Reinforcement Learning](reports/2026-06-09.md)|[Jun 07 · Code Language Models](reports/2026-06-07.md)|[May 31 · Large Language Models](reports/2026-05-31.md)|
+|[May 30 · Robotics](reports/2026-05-30.md)| | |
 <!-- REPORT_INDEX -->
 
 ## How it works

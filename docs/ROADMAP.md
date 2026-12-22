@@ -1,7 +1,6 @@
 # Roadmap
 
-Planned work, in priority order. Each phase ships on its own and leaves the
-weekly run working.
+What has shipped and what is next.
 
 ## Phase 1: Trustworthy output (done)
 
@@ -20,6 +19,7 @@ settings, and CI tests Python 3.10, 3.12, and 3.14.
 
 ## Phase 4: Reach
 
-- Add a screenshot and a link to the latest report at the top of the README.
-- Link the project from the author's portfolio and profile.
-- Share it once Phases 1 and 2 are live, then review traffic after four weeks.
+- [x] Put a screenshot, the website, and the RSS feed at the top of the README.
+- [x] Link the project from the author's GitHub profile.
+- [ ] Link the project from the author's portfolio.
+- [ ] Share it, then review traffic after four weeks.

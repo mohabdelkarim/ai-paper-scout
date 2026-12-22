@@ -35,12 +35,33 @@ logger = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 
-LLM_API_KEY = os.getenv("LLM_API_KEY")
-LLM_API_BASE = os.getenv("LLM_API_BASE", "https://api.groq.com/openai/v1")
-LLM_MODEL = os.getenv("LLM_MODEL", "qwen/qwen3.8-27b")
-TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
-TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
-REPOSITORY_URL = "https://github.com/mohabdelkarim/ai-paper-scout"
+
+def _env(name: str, default: str = "") -> str:
+    """Read a setting. Empty counts as unset, as GitHub passes missing secrets as ""."""
+    return (os.getenv(name) or "").strip() or default
+
+
+def _env_int(name: str, default: int, minimum: int = 1) -> int:
+    raw = _env(name, str(default))
+    try:
+        value = int(raw)
+    except ValueError:
+        value = minimum - 1
+    if value < minimum:
+        raise SystemExit(f"{name} must be a whole number of at least {minimum}, got {raw!r}.")
+    return value
+
+
+LLM_API_KEY = _env("LLM_API_KEY")
+LLM_API_BASE = _env("LLM_API_BASE", "https://api.groq.com/openai/v1")
+LLM_MODEL = _env("LLM_MODEL", "qwen/qwen3.8-27b")
+TELEGRAM_BOT_TOKEN = _env("TELEGRAM_BOT_TOKEN")
+TELEGRAM_CHAT_ID = _env("TELEGRAM_CHAT_ID")
+REPOSITORY_URL = "https://github.com/" + _env(
+    "GITHUB_REPOSITORY", "mohabdelkarim/ai-paper-scout"
+)
+ARXIV_CATEGORIES = [c.strip() for c in _env("ARXIV_CATEGORIES", "cs.AI,cs.LG").split(",") if c.strip()]
+INTERESTS = _env("INTERESTS")
 
 REPORTS_DIR = Path(__file__).parent.parent / "reports"
 HEALTH_DIR = REPORTS_DIR / "health"
@@ -48,12 +69,12 @@ README_PATH = Path(__file__).parent.parent / "README.md"
 
 # arXiv announces papers one to three days after submission, so each run looks
 # back further than a week. Papers already covered by a report are skipped.
-LOOKBACK_DAYS = 7
+LOOKBACK_DAYS = _env_int("LOOKBACK_DAYS", 7)
 OVERLAP_DAYS = 3
 MAX_CANDIDATES = 6000
 SHORTLIST_SIZE = 60
-TOP_N = 3
-RANKED_COUNT = 8  # spare ranked papers replace any that cannot be distilled
+TOP_N = _env_int("PAPERS_PER_REPORT", 3)
+RANKED_COUNT = TOP_N + 5  # spare ranked papers replace any that cannot be distilled
 
 MAX_RETRIES = 5
 RETRY_DELAY = 2.0
@@ -61,8 +82,8 @@ MAX_RETRY_WAIT = 90.0
 # The ranking prompt must stay under Groq free-tier TPM (~8000), so the
 # catalogue holds titles and short abstracts only.
 RANK_ABSTRACT_LEN = 200
-RANK_MAX_TOKENS = int(os.getenv("LLM_RANK_MAX_TOKENS") or 800)
-DISTILL_MAX_TOKENS = int(os.getenv("LLM_DISTILL_MAX_TOKENS") or 800)
+RANK_MAX_TOKENS = _env_int("LLM_RANK_MAX_TOKENS", 800)
+DISTILL_MAX_TOKENS = _env_int("LLM_DISTILL_MAX_TOKENS", 800)
 DISTILL_PARSE_RETRIES = 1
 MAX_DISTILL_FAILURES = 8
 HF_DAILY_PAPERS_URL = "https://huggingface.co/api/daily_papers"
@@ -85,7 +106,7 @@ PAPER_RANKING_PROMPT = """You are an AI research analyst. From the list of recen
 1. Technical novelty
 2. Industry relevance
 3. Practical importance
-
+{interests}
 Return ONLY valid JSON in this exact format (no markdown, no explanation):
 {{
   "ranking": [
@@ -359,8 +380,9 @@ def load_reported_ids() -> set[str]:
 
 def build_arxiv_query(today: date) -> str:
     start = today - timedelta(days=LOOKBACK_DAYS + OVERLAP_DAYS)
+    categories = " OR ".join(f"cat:{c}" for c in ARXIV_CATEGORIES)
     return (
-        "(cat:cs.AI OR cat:cs.LG) AND "
+        f"({categories}) AND "
         f"submittedDate:[{start:%Y%m%d}0000 TO {today:%Y%m%d}2359]"
     )
 
@@ -704,7 +726,9 @@ def rank_papers(papers: list[dict], metrics: list) -> tuple[list[dict], bool]:
     Papers the LLM ranked carry a "reason". The rest follow in shortlist order.
     """
     prompt = PAPER_RANKING_PROMPT.format(
-        count=min(RANKED_COUNT, len(papers)), papers=build_paper_catalogue(papers)
+        count=min(RANKED_COUNT, len(papers)),
+        interests=f"4. Relevance to these interests: {INTERESTS}\n" if INTERESTS else "",
+        papers=build_paper_catalogue(papers),
     )
     logger.info(
         "Requesting paper ranking from LLM "

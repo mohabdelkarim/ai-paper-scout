@@ -11,6 +11,8 @@ permissions:
 jobs:
   distill:
     runs-on: ubuntu-latest
+    env:
+      SLACK_WEBHOOK_ALERTS: ${{ secrets.SLACK_WEBHOOK_ALERTS }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -31,14 +33,23 @@ jobs:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_API_BASE: ${{ secrets.LLM_API_BASE }}
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
+          ARXIV_CATEGORIES: ${{ vars.ARXIV_CATEGORIES }}
+          INTERESTS: ${{ vars.INTERESTS }}
+          LOOKBACK_DAYS: ${{ vars.LOOKBACK_DAYS }}
+          PAPERS_PER_REPORT: ${{ vars.PAPERS_PER_REPORT }}
+          LLM_RANK_MAX_TOKENS: ${{ vars.LLM_RANK_MAX_TOKENS }}
+          LLM_DISTILL_MAX_TOKENS: ${{ vars.LLM_DISTILL_MAX_TOKENS }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python scripts/distill.py
 
-      - name: Configure git identity
+      - name: Commit as the repository owner
+        env:
+          OWNER: ${{ github.repository_owner }}
+          OWNER_ID: ${{ github.repository_owner_id }}
         run: |
-          git config user.name "MOHAbdelkarim"
-          git config user.email "mohaabdelkarim2@gmail.com"
+          git config user.name "$OWNER"
+          git config user.email "$OWNER_ID+$OWNER@users.noreply.github.com"
 
       - name: Commit and push changes
         run: |
@@ -48,6 +59,7 @@ jobs:
             echo "No changes to commit"
           else
             git commit -m "feat: add AI Paper Scout report ${TODAY}"
+            git pull --rebase
             git push
           fi
 
@@ -76,7 +88,7 @@ jobs:
             --webhook-env SLACK_WEBHOOK_AI_PIPELINES
 
       - name: Notify Slack on failure
-        if: failure()
+        if: failure() && env.SLACK_WEBHOOK_ALERTS != ''
         uses: slackapi/slack-github-action@v4.0.0
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_ALERTS }}

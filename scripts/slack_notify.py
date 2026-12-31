@@ -37,9 +37,8 @@ def slack_post(
     try:
         with urllib.request.urlopen(request, timeout=15) as response:
             response.read()
-    except urllib.error.URLError as exc:
-        print(f"Slack notification failed: {exc}", file=sys.stderr)
-        raise
+    except (urllib.error.URLError, TimeoutError):
+        raise RuntimeError("Slack delivery failed") from None
 
 
 def slack_digest(title: str, body: str, *, webhook_url: str | None = None) -> None:

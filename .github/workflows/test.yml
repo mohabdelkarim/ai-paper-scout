@@ -8,7 +8,7 @@ on:
       - "tests/**"
       - "requirements.txt"
       - "requirements_dev.txt"
-      - ".github/workflows/test.yml"
+      - ".github/workflows/**"
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -16,7 +16,24 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  workflows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Validate GitHub Actions
+        run: |
+          curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$RUNNER_TEMP/lint.tgz"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/lint.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/lint.tgz" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"
+
   pytest:
     runs-on: ubuntu-latest
     strategy:
@@ -25,15 +42,22 @@ jobs:
         python-version: ["3.10", "3.12", "3.14"]
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
+        with:
+          persist-credentials: false
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
 
       - name: Install dependencies
         run: pip install -r requirements_dev.txt
 
+      - run: python -m compileall -q scripts
       - name: Run unit tests
         run: python -m pytest -q
+      - name: Build offline preview
+        run: python scripts/build_site.py

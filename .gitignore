@@ -12,3 +12,6 @@ build/
 .coverage
 htmlcov/
 site/
+reports/.scout.lock
+.private/
+/tasks/

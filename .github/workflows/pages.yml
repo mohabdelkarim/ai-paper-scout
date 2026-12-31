@@ -1,5 +1,4 @@
 name: Site
-
 on:
   push:
     branches: [main]
@@ -7,65 +6,104 @@ on:
       - "reports/**"
       - "assets/**"
       - "scripts/build_site.py"
+      - "scripts/publication.py"
       - ".github/workflows/pages.yml"
-  # Commits made by the scout do not trigger push workflows, so follow its runs.
-  workflow_run:
-    workflows: ["AI Paper Scout"]
-    types: [completed]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      edition:
+        type: string
+        required: true
+  schedule:
+    - cron: "23 10 * * *"
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: false
 
 jobs:
-  deploy:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+  freshness:
+    permissions:
+      contents: read
+      pages: read
+    if: github.event_name == 'schedule' && !inputs.edition
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SITE_URL=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .html_url)
+          test -n "$SITE_URL"
+          export SITE_URL
+          python scripts/publication.py fresh
+      - if: failure() && github.event_name != 'push'
+        env:
+          SLACK_WEBHOOK_ALERTS: ${{ secrets.SLACK_WEBHOOK_ALERTS }}
+        run: python scripts/slack_notify.py --text "Scout freshness check failed in $GITHUB_RUN_ID" --webhook-env SLACK_WEBHOOK_ALERTS
+
+  deploy:
+    if: (github.event_name != 'schedule' || inputs.edition) && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    concurrency: pages
+    permissions:
+      contents: read
+      pages: write
+      actions: read
+      id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - name: Checkout the default branch
-        uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ github.event.repository.default_branch }}
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
+          persist-credentials: false
+      - name: Load fork archive
+        if: github.repository_owner != 'mohabdelkarim'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/restore_fork.sh
+      - if: inputs.edition
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          python-version: "3.12"
-
-      - name: Configure Pages
+          name: fork-reports
+          path: ${{ runner.temp }}/scout-reports
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
         id: pages
-        uses: actions/configure-pages@v5
-
-      - name: Build site
+      - name: Build and identify digest
         env:
           SITE_URL: ${{ steps.pages.outputs.base_url }}
-        run: python scripts/build_site.py --out site
-
-      - name: Upload site
-        uses: actions/upload-pages-artifact@v3
+          FORK_EDITION: ${{ inputs.edition }}
+        run: |
+          python scripts/build_site.py --out site
+          if test -n "$FORK_EDITION"; then
+            echo "EDITION=$FORK_EDITION" >> "$GITHUB_ENV"
+          elif test "$GITHUB_EVENT_NAME" = push; then
+            git log -1 --format=%s | sed -nE 's/^reports: publish ([0-9]{4}-[0-9]{2}-[0-9]{2})$/EDITION=\1/p' >> "$GITHUB_ENV"
+          fi
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: site
-
-      - name: Deploy
-        id: deployment
+      - uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+        id: deploy
+      - name: Verify live edition
+        env:
+          SITE_URL: ${{ steps.pages.outputs.base_url }}
+        run: python scripts/publication.py verify
+      - name: Send verified digest once
+        id: digest
         continue-on-error: true
-        uses: actions/deploy-pages@v4
-
-      # A new artifact is sometimes not visible to the deployment right away.
-      - name: Wait before retrying
-        if: steps.deployment.outcome == 'failure'
-        run: sleep 30
-
-      - name: Retry deploy
-        id: retry
-        if: steps.deployment.outcome == 'failure'
-        uses: actions/deploy-pages@v4
+        if: env.EDITION && github.run_attempt == 1
+        env:
+          SITE_URL: ${{ steps.pages.outputs.base_url }}
+          SLACK_WEBHOOK_AI_PIPELINES: ${{ secrets.SLACK_WEBHOOK_AI_PIPELINES }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python scripts/publication.py notify
+      - if: steps.digest.outcome == 'failure'
+        run: echo "::warning::Digest delivery failed after successful publication. Check each channel."
+      - if: failure() && github.event_name != 'push'
+        env:
+          SLACK_WEBHOOK_ALERTS: ${{ secrets.SLACK_WEBHOOK_ALERTS }}
+        run: python scripts/slack_notify.py --text "Scout publication failed in $GITHUB_RUN_ID" --webhook-env SLACK_WEBHOOK_ALERTS

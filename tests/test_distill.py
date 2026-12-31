@@ -303,7 +303,6 @@ def pipeline(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(distill, "HEALTH_DIR", reports / "health")
     monkeypatch.setattr(distill, "README_PATH", tmp_path / "README.md")
     monkeypatch.setattr(distill, "LLM_API_KEY", "test")
-    monkeypatch.setattr(distill, "TELEGRAM_BOT_TOKEN", "")
     monkeypatch.setattr(distill.time, "sleep", lambda _: None)
     monkeypatch.setattr(distill, "fetch_community_votes", lambda *_: {"2612.00001": 9})
 
@@ -348,6 +347,8 @@ def _fake_llm(*, rank=True, failing=()):
             "tldr": f"Summary of {title}",
             "key_innovation": "An idea.",
             "why_it_matters": "It helps.",
+            "measured_results": "No metrics reported.",
+            "limitations": "No independent evaluation.",
             "tags": ["agents"],
         }), 10
 
@@ -364,7 +365,7 @@ def test_pipeline_writes_a_clean_report(pipeline) -> None:
     assert health["quality"]["degraded"] is False
     assert health["quality"]["candidates"] == 20
     # Results arrive newest first, so Paper 1 of 20 is second to last by date.
-    assert health["picks"][0] == {"id": "2612.00001", "position": 18}
+    assert health["picks"][0] == {"id": "2612.00001", "position": 18, "source": "llm", "reason": "Reason 0"}
 
 
 def test_replacement_paper_brings_its_own_reason(pipeline) -> None:
@@ -405,3 +406,102 @@ def test_pipeline_refuses_to_write_an_empty_report(pipeline, tmp_path: Path) -> 
     with pytest.raises(RuntimeError, match="No usable"):
         pipeline(_fake_llm(failing=[f"Paper {i}" for i in range(20)]))
     assert not list((tmp_path / "reports").glob("*.md"))
+
+
+def test_mixed_ranking(pipeline):
+    def partial(messages, *args):
+        if "Paper list:" in messages[1]["content"]:
+            return '{"ranking":[{"index":3,"reason":"Top candidate"}]}', 1
+        return _fake_llm()(messages, *args)
+    report, health = pipeline(partial)
+    assert [p["source"] for p in health["picks"]] == ["llm", "signals", "signals"]
+    assert health["quality"]["degraded"]
+    assert "2 picks" in report
+
+
+def test_checkpoint_and_limit(pipeline, monkeypatch):
+    monkeypatch.setattr(distill, "MAX_CANDIDATES", 20)
+    _, health = pipeline(_fake_llm())
+    assert health["quality"]["partial_fetch"]
+    today = date.fromisoformat(health["date"])
+    assert distill.window_start(today + distill.timedelta(days=7)) == today - distill.timedelta(days=10)
+
+
+def test_same_day_recovery(pipeline, monkeypatch):
+    report, health = pipeline(_fake_llm())
+    path = distill.REPORTS_DIR / (health["date"] + ".md")
+    monkeypatch.setattr(distill, "fetch_papers", lambda *_: pytest.fail("repeat request"))
+    distill.README_PATH.write_text("<!-- REPORT_INDEX -->\\n<!-- REPORT_INDEX -->")
+    assert distill.main() == path
+    assert path.name in distill.README_PATH.read_text(encoding="utf8")
+    assert distill.main() is None
+    assert path.read_text(encoding="utf8") == report
+
+
+def test_signals_and_quality():
+    assert distill.score_paper(_paper(1, comment="not accepted"), {}) == 0
+    assert not distill.is_usable_distillation(dict(tldr="x", key_innovation="x", why_it_matters="x"))
+
+
+def test_redaction(monkeypatch):
+    monkeypatch.setattr(distill.httpx, "post", lambda *a, **kw: distill.httpx.Response(400, text="PRIVATE"))
+    with pytest.raises(distill.LLMError) as error:
+        distill._call_llm_once([], 0, 100)
+    assert "PRIVATE" not in str(error.value)
+
+
+def test_two_editions_recover_and_deduplicate(pipeline, monkeypatch, tmp_path):
+    import build_site
+    import publication
+    import xml.etree.ElementTree as ET
+    monkeypatch.setattr(distill, "_call_llm_once", _fake_llm())
+    monkeypatch.setattr(build_site, "REPORTS_DIR", distill.REPORTS_DIR)
+    monkeypatch.setattr(build_site, "HEALTH_DIR", distill.HEALTH_DIR)
+    monkeypatch.setattr(distill, "MAX_CANDIDATES", 20)
+    first = distill.generate(date(2026, 12, 24))
+    assert distill.complete(first)
+    monkeypatch.setattr(distill, "MAX_CANDIDATES", 12000)
+    second = distill.generate(date(2026, 12, 31))
+    assert distill.complete(second)
+    assert len(distill.load_reported_ids()) == 6
+    new, old = build_site.load_all_reports()
+    assert new["since"] == old["since"] == date(2026, 12, 14)
+    assert not new["notice"] and "limit" in old["notice"]
+    assert old["notice"] in publication.digest(old, "https://example.org")
+    build_site.build_site(tmp_path / "out", "https://example.org")
+    rss = ET.parse(tmp_path / "out/feed.xml").findall("channel/item")
+    assert old["notice"] in rss[1].findtext("description")
+
+
+def test_interrupted_write_retries(pipeline, monkeypatch):
+    save = distill.save_health_metrics
+    monkeypatch.setattr(distill, "save_health_metrics", lambda *a, **k: (_ for _ in ()).throw(OSError()))
+    with pytest.raises(OSError):
+        pipeline(_fake_llm())
+    monkeypatch.setattr(distill, "save_health_metrics", save)
+    report, health = pipeline(_fake_llm())
+    assert len(list(distill.REPORTS_DIR.glob("*.md"))) == 1
+    assert health["pipeline_success"] and "Paper 1**: Reason 0" in report
+
+
+def test_partial_votes(monkeypatch):
+    replies = iter([(200, [{"paper": {"id": "p", "upvotes": 3}}]), (200, []), (404, []), (429, [])])
+    def get(*args, **kwargs):
+        status, data = next(replies)
+        return distill.httpx.Response(status, json=data, request=distill.httpx.Request("GET", "https://example.org"))
+    monkeypatch.setattr(distill.httpx.Client, "get", get)
+    metrics = []
+    assert distill.fetch_community_votes(metrics, date(2026, 12, 1), date(2026, 12, 5)) == {"p": 3}
+    assert list(metrics[0]["days"].values()) == ["available", "empty", "no_list", "error", "error"]
+    assert metrics[0]["failed_days"] == 2
+
+
+def test_gap_is_disclosed(pipeline):
+    (distill.REPORTS_DIR / "2024-01-01.md").touch()
+    report, health = pipeline(_fake_llm())
+    assert "28-day" in report and health["coverage"]["clipped"]
+
+
+def test_distinct_versions_share_one_slot():
+    paper = _paper(3)
+    assert distill.shortlist_papers([paper, dict(paper, url=paper["url"][:-1] + "2")], {}, {}) == [paper]

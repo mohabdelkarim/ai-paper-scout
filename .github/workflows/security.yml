@@ -4,9 +4,9 @@ on:
   push:
     branches: [main]
     paths:
-      - "requirements.txt"
+      - "requirements*.txt"
       - "scripts/**"
-      - ".github/workflows/security.yml"
+      - ".github/workflows/**"
   schedule:
     - cron: "0 8 * * 1"  # Every Monday at 08:00 UTC (before Thursday distill run)
   workflow_dispatch:
@@ -18,15 +18,15 @@ jobs:
   trivy-scan:
     name: Trivy Vulnerability Scan
     runs-on: ubuntu-latest
-    env:
-      SLACK_WEBHOOK_ALERTS: ${{ secrets.SLACK_WEBHOOK_ALERTS }}
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
+        with:
+          persist-credentials: false
       - name: Block on leaked secrets
-        uses: aquasecurity/trivy-action@v0.35.0
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with:
           scan-type: fs
           scan-ref: .
@@ -34,22 +34,9 @@ jobs:
           format: table
           exit-code: 1
 
-      - name: Run Trivy vulnerability scan
-        id: trivy
-        uses: aquasecurity/trivy-action@v0.35.0
-        with:
-          scan-type: fs
-          scan-ref: .
-          scanners: vuln
-          format: table
-          severity: CRITICAL,HIGH,MEDIUM
-          exit-code: 0
-          ignore-unfixed: true
-        continue-on-error: true
-
       - name: Run Trivy JSON scan (for Telegram summary)
         id: trivy-json
-        uses: aquasecurity/trivy-action@v0.35.0
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with:
           scan-type: fs
           scan-ref: .
@@ -58,130 +45,19 @@ jobs:
           output: trivy-results.json
           severity: CRITICAL,HIGH,MEDIUM
           ignore-unfixed: true
-        continue-on-error: true
+      - name: Enforce security policy
+        run: python3 scripts/check_scan.py trivy-results.json
 
       - name: Parse results and send Telegram notification
-        if: always()
+        if: always() && github.event_name != 'push'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          python3 - <<'EOF'
-          import json, os, sys
-          from pathlib import Path
+          python3 scripts/scan_notify.py
 
-          bot_token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
-          repository = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}"
-          chat_id   = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
-
-          if not bot_token or not chat_id:
-              print("Telegram not configured — skipping.")
-              sys.exit(0)
-
-          results_file = Path("trivy-results.json")
-          if not results_file.exists():
-              print("No results file found — skipping.")
-              sys.exit(0)
-
-          with open(results_file) as f:
-              data = json.load(f)
-
-          critical, high, medium = [], [], []
-          secrets_found = []
-
-          for result in data.get("Results", []):
-              for vuln in result.get("Vulnerabilities") or []:
-                  sev = vuln.get("Severity", "")
-                  entry = f"{vuln.get('PkgName')} {vuln.get('InstalledVersion')} -> {vuln.get('FixedVersion', 'no fix')} ({vuln.get('VulnerabilityID')})"
-                  if sev == "CRITICAL":   critical.append(entry)
-                  elif sev == "HIGH":     high.append(entry)
-                  elif sev == "MEDIUM":   medium.append(entry)
-              for secret in result.get("Secrets") or []:
-                  secrets_found.append(f"{secret.get('RuleID')} in {result.get('Target')}")
-
-          total = len(critical) + len(high) + len(medium) + len(secrets_found)
-
-          if total == 0:
-              title = "Security Scan Passed"
-          elif critical:
-              title = "Critical Vulnerabilities Found"
-          elif high:
-              title = "High Vulnerabilities Found"
-          else:
-              title = "Medium / Info Findings"
-
-          lines = [
-              "AI Paper Scout Security",
-              f"Status: {title}",
-              "",
-              "Scanned: requirements.txt + filesystem",
-          ]
-
-          if critical:
-              lines.append("")
-              lines.append(f"Critical ({len(critical)})")
-              lines += [f"  {v}" for v in critical[:5]]
-          if high:
-              lines.append("")
-              lines.append(f"High ({len(high)})")
-              lines += [f"  {v}" for v in high[:5]]
-          if medium:
-              lines.append("")
-              lines.append(f"Medium ({len(medium)})")
-              lines += [f"  {v}" for v in medium[:3]]
-          if secrets_found:
-              lines.append("")
-              lines.append(f"Secrets Detected ({len(secrets_found)})")
-              lines += [f"  {s}" for s in secrets_found[:3]]
-
-          if total == 0:
-              lines.append("\nNo vulnerabilities or secrets detected. All clear.")
-
-          lines += [
-              "",
-              f"Actions: {repository}/actions",
-              f"Repository: {repository}",
-          ]
-
-          message = "\n".join(lines)
-          max_message_length = 4096
-          if len(message) > max_message_length:
-              repository_line = f"Repository: {repository}"
-              message = message[:max_message_length - len(repository_line) - 2].rstrip() + "\n\n" + repository_line
-
-          import urllib.error
-          import urllib.request
-
-          req = urllib.request.Request(
-              f"https://api.telegram.org/bot{bot_token}/sendMessage",
-              data=json.dumps({
-                  "chat_id": chat_id,
-                  "text": message,
-                  "disable_web_page_preview": True,
-              }).encode(),
-              headers={"Content-Type": "application/json"},
-              method="POST",
-          )
-          try:
-              with urllib.request.urlopen(req, timeout=10) as resp:
-                  print(f"Telegram sent: {resp.status}")
-          except urllib.error.HTTPError as exc:
-              detail = exc.read().decode("utf-8", errors="replace")
-              print(f"Telegram notification failed, security scan completed: HTTP {exc.code}: {detail}")
-          except (urllib.error.URLError, TimeoutError) as exc:
-              print(f"Telegram notification failed, security scan completed: {exc}")
-          EOF
-
-      - name: Notify Slack on failure
-        if: failure() && env.SLACK_WEBHOOK_ALERTS != ''
-        uses: slackapi/slack-github-action@v4.0.0
-        with:
-          webhook: ${{ secrets.SLACK_WEBHOOK_ALERTS }}
-          webhook-type: incoming-webhook
-          payload: |
-            text: "CI failed: ${{ github.repository }} / ${{ github.workflow }}"
-            blocks:
-              - type: section
-                text:
-                  type: mrkdwn
-                  text: "*${{ github.repository }}* — `${{ github.workflow }}` failed\n<${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View run>"
+      - name: Alert on failure
+        if: failure() && github.event_name != 'push'
+        env:
+          SLACK_WEBHOOK_ALERTS: ${{ secrets.SLACK_WEBHOOK_ALERTS }}
+        run: python3 scripts/slack_notify.py --text "Security scan failed in $GITHUB_RUN_ID" --webhook-env SLACK_WEBHOOK_ALERTS

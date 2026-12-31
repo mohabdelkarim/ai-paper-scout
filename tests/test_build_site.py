@@ -125,3 +125,28 @@ def test_long_author_lists_are_shortened() -> None:
     names = ", ".join(f"Author {i}" for i in range(38))
     assert build_site._authors(names).endswith("Author 7, and 30 others")
     assert build_site._authors("A. One, B. Two") == "A. One, B. Two"
+
+
+def test_all_channels_disclose_status(site):
+    assert "Degraded" in _read(site, "feed.xml")
+    assert "Degraded" in _read(site, "index.html")
+    assert "Degraded" in _read(site, "reports/2026-12-10/index.html")
+
+
+def test_fork_and_adjacent_picks(site):
+    import publication
+    latest = build_site.load_all_reports()[0]
+    latest["settings"] = {"categories": ["cs.CV"], "publisher": "Vision Lab", "requested": 5}
+    latest["papers"] = [dict(latest["papers"][0], title=f"Vision {i}", url=f"https://arxiv.org/abs/{i}") for i in range(5)]
+    latest["health"]["picks"] = [{"id": str(i), "position": i} for i in range(5)]
+    page = build_site.render_index([latest], URL)
+    assert "cs.CV" in page and "cs.AI" not in page and "Vision Lab" in page
+    assert "5 papers" in page and "Vision 4" in publication.digest(latest, URL)
+    assert "data-paper=" in page and 'href="#picks"' in page
+    assert "overlap" in page
+
+
+def test_empty_archive(tmp_path, monkeypatch):
+    monkeypatch.setattr(build_site, "REPORTS_DIR", tmp_path)
+    assert build_site.build_site(tmp_path / "empty", URL) == 0
+    assert not ET.parse(tmp_path / "empty/feed.xml").findall("./channel/item")

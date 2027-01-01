@@ -1,0 +1,137 @@
+{
+  "schema_version": 2,
+  "settings": {
+    "publisher": "mohabdelkarim",
+    "categories": [
+      "cs.AI",
+      "cs.LG"
+    ],
+    "requested": 3
+  },
+  "coverage": {
+    "requested": "2026-12-22",
+    "start": "2026-12-22",
+    "end": "2027-01-01",
+    "oldest_returned": "2026-12-22",
+    "capped": false,
+    "clipped": false,
+    "last_complete": "2027-01-01"
+  },
+  "date": "2027-01-01",
+  "pipeline_success": true,
+  "picks": [
+    {
+      "id": "2612.47164",
+      "position": 2244,
+      "source": "llm",
+      "reason": "Demonstrates that frontier VLMs can control robots with high success rates using native text interfaces, bridging the gap between general AI and physical embodiment."
+    },
+    {
+      "id": "2612.48633",
+      "position": 2515,
+      "source": "llm",
+      "reason": "Introduces a compact, open-source GUI agent that achieves high performance in computer use, offering a practical and accessible alternative to proprietary large models."
+    },
+    {
+      "id": "2612.41057",
+      "position": 1031,
+      "source": "llm",
+      "reason": "Proposes Nesterov Policy Optimization to improve reinforcement learning for LLMs, addressing critical stability issues in off-policy training for reasoning tasks."
+    }
+  ],
+  "steps": [
+    {
+      "step": "arxiv_fetch",
+      "timestamp_utc": "2027-01-01T08:24:57.062529",
+      "latency_s": 6.826,
+      "sla_threshold_s": 120.0,
+      "sla_ok": true,
+      "retries": 0,
+      "tokens_used": null,
+      "error": null
+    },
+    {
+      "step": "community_signal",
+      "timestamp_utc": "2027-01-01T08:25:03.889713",
+      "latency_s": 0.86,
+      "sla_threshold_s": 30.0,
+      "sla_ok": true,
+      "retries": 0,
+      "tokens_used": null,
+      "error": null,
+      "days": {
+        "2027-01-01": "available",
+        "2026-12-31": "available",
+        "2026-12-30": "available",
+        "2026-12-29": "available",
+        "2026-12-28": "available",
+        "2026-12-27": "empty",
+        "2026-12-26": "empty",
+        "2026-12-25": "available",
+        "2026-12-24": "available",
+        "2026-12-23": "available",
+        "2026-12-22": "available"
+      },
+      "failed_days": 0
+    },
+    {
+      "step": "llm_ranking",
+      "timestamp_utc": "2027-01-01T08:25:04.907533",
+      "latency_s": 1.274,
+      "sla_threshold_s": 35.0,
+      "sla_ok": true,
+      "retries": 0,
+      "tokens_used": 4129,
+      "error": null
+    },
+    {
+      "step": "llm_distill",
+      "timestamp_utc": "2027-01-01T08:25:06.181565",
+      "latency_s": 9.214,
+      "sla_threshold_s": 25.0,
+      "sla_ok": true,
+      "retries": 1,
+      "tokens_used": 1113,
+      "error": null
+    },
+    {
+      "step": "llm_distill",
+      "timestamp_utc": "2027-01-01T08:25:15.395845",
+      "latency_s": 25.649,
+      "sla_threshold_s": 25.0,
+      "sla_ok": false,
+      "retries": 1,
+      "tokens_used": 1153,
+      "error": null
+    },
+    {
+      "step": "llm_distill",
+      "timestamp_utc": "2027-01-01T08:25:41.044952",
+      "latency_s": 19.887,
+      "sla_threshold_s": 25.0,
+      "sla_ok": true,
+      "retries": 1,
+      "tokens_used": 926,
+      "error": null
+    }
+  ],
+  "quality": {
+    "ranking_fallback": false,
+    "distill_failures": 0,
+    "papers_written": 3,
+    "candidates": 2957,
+    "community_signal": true,
+    "partial_fetch": false,
+    "degraded": false,
+    "notes": []
+  },
+  "summary": {
+    "total_steps": 6,
+    "sla_breaches": 1,
+    "total_retries": 3,
+    "total_tokens": 7321,
+    "total_latency_s": 63.71,
+    "errors": []
+  },
+  "report_hash": "928187d3a1fd6c80cc6bf030d01761965eb116836381623e7076c77505654fd4"
+}

@@ -30,6 +30,12 @@ Three AI papers worth your time each week. AI Paper Scout scans arXiv submission
 |[Jun 07 · Code Language Models](reports/2026-06-07.md)|[May 31 · Large Language Models](reports/2026-05-31.md)|[May 30 · Robotics](reports/2026-05-30.md)|
 <!-- REPORT_INDEX -->
 
+## Quick tour
+
+The [1 January 2027 report](reports/2027-01-01.md) reviews three papers from 2,957 submissions. Read the selection rationale first, then check a claim against the linked paper.
+
+For background reading on unfamiliar methods, browse [Awesome AI Resources](https://github.com/mohabdelkarim/awesome-ai-resources).
+
 ## How it works
 
 ```mermaid

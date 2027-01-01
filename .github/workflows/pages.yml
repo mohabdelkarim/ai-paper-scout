@@ -80,7 +80,7 @@ jobs:
           if test -n "$FORK_EDITION"; then
             echo "EDITION=$FORK_EDITION" >> "$GITHUB_ENV"
           elif test "$GITHUB_EVENT_NAME" = push; then
-            git log -1 --format=%s | sed -nE 's/^reports: publish ([0-9]{4}-[0-9]{2}-[0-9]{2})$/EDITION=\1/p' >> "$GITHUB_ENV"
+            git log -1 --format=%s | sed -nE 's/^(reports: publish|Add the report for) ([0-9]{4}-[0-9]{2}-[0-9]{2})$/EDITION=\2/p' >> "$GITHUB_ENV"
           fi
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:

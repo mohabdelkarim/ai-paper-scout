@@ -20,5 +20,5 @@ if [[ "${1:-}" == --check ]]; then
 fi
 
 git add -- README.md "reports/$EDITION.md" "reports/health/$EDITION.json"
-git commit -m "reports: publish $EDITION"
+git commit -m "Add the report for $EDITION"
 git -c credential.helper= -c 'credential.https://github.com.helper=!gh auth git-credential' push origin HEAD:main

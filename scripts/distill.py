@@ -115,6 +115,8 @@ Return ONLY valid JSON in this exact format (no markdown, no explanation):
 Rules:
 - Each index is the number in square brackets and appears once.
 - Never mention index numbers or other papers inside a reason.
+- A reason states only what the title and abstract excerpt say. Do not add results or benefits they do not mention.
+- Use plain words and short sentences. No hype (groundbreaking, bridging the gap, paves the way).
 
 Paper list:
 {papers}"""
@@ -124,12 +126,16 @@ PAPER_DISTILL_PROMPT = """You are an AI research analyst. Use only evidence from
 Return ONLY valid JSON in this exact format (no markdown, no explanation):
 {{
   "tldr": "One sentence summary accessible to a technical but non-expert audience",
-  "key_innovation": "The core technical contribution or breakthrough",
+  "key_innovation": "The core technical contribution",
   "measured_results": "Attribute results to the authors. Preserve exact metrics, baselines, hardware and units. If absent say No measurements reported in the abstract.",
   "limitations": "What the abstract leaves untested or unspecified. Do not invent a limitation.",
   "why_it_matters": "A possible use for engineers, explicitly framed as interpretation. No guarantees of safety, privacy or deployment feasibility.",
   "tags": ["tag1", "tag2", "tag3", "tag4", "tag5"]
 }}
+
+STYLE: plain words, short complete sentences, active voice. Explain it as you would to a colleague.
+Do not use hype words such as breakthrough, groundbreaking, robust, seamless, leverage, paves the way.
+Every term, number and comparison must appear in the abstract. If you are not sure, leave it out.
 
 IMPORTANT for tags: use lowercase-hyphenated format only (e.g. \"mixture-of-experts\", \"distribution-shift\", \"ai-safety\"). No spaces, no underscores, no uppercase.
 

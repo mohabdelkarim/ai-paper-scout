@@ -109,7 +109,7 @@ def test_retry_gives_up_when_the_wait_is_too_long(monkeypatch) -> None:
 
 
 def _import_with_env(**env) -> subprocess.CompletedProcess:
-    code = "import distill as d; print(d._chat_completions_url(), d.TOP_N, d.build_arxiv_query(d.date(2025, 12, 30), d.date(2026, 1, 9)))"
+    code = "import distill as d; print(d.GROQ_URL, d.TOP_N, d.build_arxiv_query(d.date(2025, 12, 30), d.date(2026, 1, 9)))"
     return subprocess.run(
         [sys.executable, "-c", code],
         cwd=Path(distill.__file__).parent,
@@ -121,7 +121,7 @@ def _import_with_env(**env) -> subprocess.CompletedProcess:
 
 def test_empty_settings_fall_back_to_defaults() -> None:
     """GitHub Actions passes unset secrets and variables as empty strings."""
-    out = _import_with_env(LLM_API_BASE="", LLM_MODEL="", PAPERS_PER_REPORT="", ARXIV_CATEGORIES="").stdout
+    out = _import_with_env(PAPERS_PER_REPORT="", ARXIV_CATEGORIES="").stdout
     assert out.startswith("https://api.groq.com/openai/v1/chat/completions 3 (cat:cs.AI OR cat:cs.LG)")
 
 
@@ -131,10 +131,6 @@ def test_settings_can_be_customised_and_are_validated() -> None:
     bad = _import_with_env(PAPERS_PER_REPORT="many")
     assert bad.returncode != 0
     assert "PAPERS_PER_REPORT must be a whole number" in bad.stderr
-
-
-def test_chat_completions_url_joins_base() -> None:
-    assert distill._chat_completions_url().endswith("/chat/completions")
 
 
 @pytest.mark.parametrize(
@@ -302,7 +298,7 @@ def pipeline(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(distill, "REPORTS_DIR", reports)
     monkeypatch.setattr(distill, "HEALTH_DIR", reports / "health")
     monkeypatch.setattr(distill, "README_PATH", tmp_path / "README.md")
-    monkeypatch.setattr(distill, "LLM_API_KEY", "test")
+    monkeypatch.setattr(distill, "GROQ_API_KEY", "test")
     monkeypatch.setattr(distill.time, "sleep", lambda _: None)
     monkeypatch.setattr(distill, "fetch_community_votes", lambda *_: {"2612.00001": 9})
 

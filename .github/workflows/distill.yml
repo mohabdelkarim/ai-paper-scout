@@ -1,7 +1,7 @@
 name: AI Paper Scout
 on:
   schedule:
-    - cron: "0 9 * * 4"
+    - cron: "0 10 * * 4"
   workflow_dispatch:
 
 permissions:
@@ -49,9 +49,7 @@ jobs:
       - name: Generate edition
         id: generate
         env:
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-          LLM_API_BASE: ${{ secrets.LLM_API_BASE }}
-          LLM_MODEL: ${{ secrets.LLM_MODEL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           ARXIV_CATEGORIES: ${{ vars.ARXIV_CATEGORIES }}
           INTERESTS: ${{ vars.INTERESTS }}
           LOOKBACK_DAYS: ${{ vars.LOOKBACK_DAYS }}

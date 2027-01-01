@@ -20,7 +20,7 @@ The tests use no network and need no API key.
 ## Try your change
 
 - `python scripts/build_site.py` builds the website from the reports in the repository. It needs no API key.
-- `python scripts/distill.py` runs the full pipeline. It needs `LLM_API_KEY`, and changes `README.md` and `reports/`. Leave those changes out of your pull request.
+- `python scripts/distill.py` runs the full pipeline. It needs `GROQ_API_KEY`, and changes `README.md` and `reports/`. Leave those changes out of your pull request.
 
 ## Pull requests
 

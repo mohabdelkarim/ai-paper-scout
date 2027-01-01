@@ -52,9 +52,9 @@ def _env_int(name: str, default: int, minimum: int = 1) -> int:
     return value
 
 
-LLM_API_KEY = _env("LLM_API_KEY")
-LLM_API_BASE = _env("LLM_API_BASE", "https://api.groq.com/openai/v1")
-LLM_MODEL = _env("LLM_MODEL", "qwen/qwen3.8-27b")
+GROQ_API_KEY = _env("GROQ_API_KEY")
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+GROQ_MODEL = "openai/gpt-oss-120b"
 ARXIV_CATEGORIES = [c.strip() for c in _env("ARXIV_CATEGORIES", "cs.AI,cs.LG").split(",") if c.strip()]
 INTERESTS = _env("INTERESTS")
 
@@ -311,9 +311,9 @@ def save_health_metrics(today: date, metrics: list, *, pipeline_ok: bool, **qual
 def validate_env() -> None:
     if not ARXIV_CATEGORIES or TOP_N > SHORTLIST_SIZE:
         raise SystemExit("Set at least one category and request no more than 60 papers.")
-    if not LLM_API_KEY:
+    if not GROQ_API_KEY:
         raise SystemExit(
-            "LLM_API_KEY is not set. Copy .env.example to .env and fill in your values."
+            "GROQ_API_KEY is not set. Copy .env.example to .env and fill in your values."
         )
 
 
@@ -591,10 +591,6 @@ def _retry_wait_seconds(exc: LLMError, attempt: int) -> float:
     return RETRY_DELAY * (2 ** attempt)
 
 
-def _chat_completions_url() -> str:
-    return f"{LLM_API_BASE.rstrip('/')}/chat/completions"
-
-
 def _call_llm_once(
     messages: list[dict],
     temperature: float,
@@ -602,18 +598,19 @@ def _call_llm_once(
 ) -> tuple[str, Optional[int]]:
     """Single OpenAI-compatible chat completion via httpx (no native SDK/DLL deps)."""
     payload = {
-        "model": LLM_MODEL,
+        "model": GROQ_MODEL,
         "messages": messages,
         "temperature": temperature,
+        "reasoning_effort": "low",
         "max_tokens": max_tokens,
     }
     headers = {
-        "Authorization": f"Bearer {LLM_API_KEY}",
+        "Authorization": f"Bearer {GROQ_API_KEY}",
         "Content-Type": "application/json",
     }
     try:
         resp = httpx.post(
-            _chat_completions_url(),
+            GROQ_URL,
             json=payload,
             headers=headers,
             timeout=90.0,
@@ -763,8 +760,8 @@ def rank_papers(papers: list[dict], metrics: list) -> tuple[list[dict], bool]:
             msg = str(e).lower()
             if e.status == 404 or "model_not_found" in msg or "decommissioned" in msg:
                 raise RuntimeError(
-                    f"LLM model is unavailable ({LLM_MODEL}). "
-                    "Set LLM_MODEL to a model your provider supports."
+                    f"The Groq model is unavailable ({GROQ_MODEL}). "
+                    "Set GROQ_MODEL in scripts/distill.py to a current one."
                 ) from e
             logger.warning(f"LLM ranking failed: {e}. Falling back to the shortlist order.")
         if not ranking:

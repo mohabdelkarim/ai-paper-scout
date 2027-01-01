@@ -70,9 +70,9 @@ The [31 December run](reports/health/2026-12-31.json) recorded 7,166 tokens and 
 ### On GitHub, with no server
 
 1. Fork the repository and enable workflows in the **Actions** tab.
-2. Under **Settings → Secrets and variables → Actions**, add the secret `LLM_API_KEY`. A free [Groq](https://console.groq.com/keys) key works.
+2. Under **Settings → Secrets and variables → Actions**, add the secret `GROQ_API_KEY`. A free [Groq](https://console.groq.com/keys) key works.
 3. Under **Settings → Pages**, set the source to **GitHub Actions**.
-4. Run **AI Paper Scout** from the default branch. The schedule runs Thursdays at 09:00 UTC. Forks publish to Pages from an Actions artifact without committing. The archive is restored from the most recent available successful edition in the last 30 successful runs. Download the artifact for long-term storage before retention expires.
+4. Run **AI Paper Scout** from the default branch. The schedule runs Thursdays at 10:00 UTC. Forks publish to Pages from an Actions artifact without committing. The archive is restored from the most recent available successful edition in the last 30 successful runs. Download the artifact for long-term storage before retention expires.
 
 The original repository requires an owner credential. See [publishing and recovery](docs/OPERATIONS.md).
 
@@ -90,7 +90,7 @@ cd ai-paper-scout
 python -m venv .venv
 source .venv/bin/activate      # Windows: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-cp .env.example .env           # then add your LLM_API_KEY
+cp .env.example .env           # then add your GROQ_API_KEY
 
 python scripts/distill.py      # writes reports/YYYY-MM-DD.md
 python scripts/build_site.py   # writes the website to site/
@@ -102,9 +102,7 @@ Set these in `.env`, or on GitHub as noted.
 
 | Variable | Required | Default | Purpose |
 | --- | :---: | --- | --- |
-| `LLM_API_KEY` | Yes |  | API key for the selected LLM provider |
-| `LLM_API_BASE` | No | `https://api.groq.com/openai/v1` | OpenAI-compatible API base URL |
-| `LLM_MODEL` | No | `qwen/qwen3.8-27b` | Model used for ranking and distillation |
+| `GROQ_API_KEY` | Yes |  | Groq API key |
 | `ARXIV_CATEGORIES` | No | `cs.AI,cs.LG` | arXiv categories to scan |
 | `INTERESTS` | No |  | Topics the ranking should favour, in plain words |
 | `SCOUT_PUBLISHER` | No | Repository owner | Publisher shown on new reports |
@@ -119,13 +117,13 @@ Set these in `.env`, or on GitHub as noted.
 | `SLACK_WEBHOOK_AI_PIPELINES` | No |  | Slack webhook for the weekly digest (GitHub only) |
 | `SLACK_WEBHOOK_ALERTS` | No |  | Slack webhook for failed workflows (GitHub only) |
 
-On GitHub, names starting with `LLM_API`, `TELEGRAM`, or `SLACK`, plus `LLM_MODEL` and `PUSH_TOKEN`, are **secrets**. The rest are **variables**. Configure your OpenAI-compatible provider through `LLM_API_BASE` and `LLM_MODEL`.
+On GitHub, `GROQ_API_KEY`, `PUSH_TOKEN` and the names starting with `TELEGRAM` or `SLACK` are **secrets**. The rest are **variables**. The model is `openai/gpt-oss-120b`, set in `scripts/distill.py`.
 
 ## Troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
-| The LLM request fails | `LLM_API_KEY`, `LLM_API_BASE`, and `LLM_MODEL` must match your provider |
+| The LLM request fails | `GROQ_API_KEY` must be valid, and your Groq account must not be over its daily limit |
 | A report says Degraded | The report gives the reason, and `reports/health/` has the latency, tokens, retries, and errors of each step |
 | Telegram stays silent | Set both Telegram values, and send your bot a message first |
 | The schedule does not run | GitHub pauses schedules in new forks and after 60 days without activity. Enable the workflow again in **Actions** |

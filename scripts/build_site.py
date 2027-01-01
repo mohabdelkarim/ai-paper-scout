@@ -295,7 +295,7 @@ def _page(
 <main id="main" class="wrap">
 {body}
 </main>
-<footer class="wrap"><p class="small soft">Summaries are written by an LLM from the abstracts, so check the paper before you rely on a claim. Software by <a href="{AUTHOR_URL}">{AUTHOR}</a>.</p></footer>
+<footer class="wrap"><p class="small soft">Summaries are based on the abstracts, so check the paper before you rely on a claim. Software by <a href="{AUTHOR_URL}">{AUTHOR}</a>.</p></footer>
 </body>
 </html>
 """
